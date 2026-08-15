@@ -1,35 +1,39 @@
-Nginx + API (somente portões)
+# Nginx e frontend estático
 
-Visão geral
-- Nginx serve o frontend estático em `/op/intelbras2`.
-- Apenas as rotas de API e de acionamento de portões são proxied para o Flask.
-- As imagens das câmeras são entregues pelo Nginx. Se o DVR exigir HTTP Digest, o Nginx faz cache do endpoint do Flask (que lida com Digest) por 1s.
+## Visão geral
 
-Passos
-1) Sites do Nginx: atualizei `nginx/sites-available/intelbras` e `nginx/sites-enabled/intelbras` com:
-   - `root /op/intelbras2;` para entregar o frontend estático (index.html, login.html, script.js, style.css).
-   - Proxy de `location /api/` e `location ^~ /gate/` para `http://127.0.0.1:1000`.
-   - `location ~ ^/cameras/(\d+)/snapshot\.jpg$` → `http://127.0.0.1:1000/camera/$1` (Flask trata HTTP Digest). 
-   - Redirecionamento HTTP→HTTPS preservado.
-   - Alias `location = /login { return 302 /login.html; }` para suportar `/login` sem `.html`.
-   - Cache leve para assets estáticos (css/js/imagens) por 7 dias.
+- Nginx serve o conteúdo de `frontend/`.
+- `/api/`, `/gate/`, `/snapshots/` e câmeras são encaminhados ao Flask.
+- O Flask mantém autenticação, autorização, CSRF e HTTP Digest com o DVR.
 
-2) Copiar o frontend para `/op/intelbras2` no servidor (conteúdo da pasta `frontend/`).
+## Instalação
 
-3) Rode o backend apenas como API:
-   - `python proxy.py` (porta 1000 por padrão) ou WSGI.
+1. Copie o conteúdo de `frontend/` para o `root` configurado.
+2. Ajuste `server_name`, certificados, caminhos e usuário do serviço.
+3. Execute o backend somente em `127.0.0.1:1000`.
+4. Defina no backend `APP_ENV=production`, `TRUSTED_HOSTS` e `TRUST_PROXY_HEADERS=true`.
+5. Valide e recarregue:
 
-4) Verificar certificados:
-   - Os arquivos de site mantêm os paths do Let’s Encrypt. Caso use certificados em outra pasta (ex.: dentro de `intelbras2/nginx`), ajuste `ssl_certificate` e `ssl_certificate_key` no site.
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+```
 
-5) Acesso:
-   - Acesse `https://SEU_DOMINIO/` → frontend estático. Login vai em `/api/login`.
-   - Após logado, `script.js` consulta `/api/session-data` e aciona `/gate/<id>` com `X-CSRF-Token`.
+## Rotas
 
-Opção de cache para snapshots (recomendado)
-- Você pode configurar um cache de 1s no Nginx para `/cameras/<id>/snapshot.jpg` se adicionar `proxy_cache_path` no `nginx.conf` global e `proxy_cache` na localização. Veja `deploy/nginx.conf.example` como referência.
+- `/api/` → Flask;
+- `/gate/` → Flask;
+- `/cameras/<id>/snapshot.jpg` → `/camera/<id>` no Flask;
+- `/snapshots/` → Flask;
+- `/login` → `/login.html`.
 
-Notas importantes
-- HTTP Digest no DVR: Nginx padrão não gera Digest para upstreams. Se o dispositivo exigir Digest e você quiser Nginx → DVR direto, use OpenResty (lua) ou um módulo de terceiro para Digest. Caso contrário, mantenha o Flask como proxy de snapshot e deixe o Nginx fazer cache.
-- CORS: não necessário quando o Nginx serve o frontend e faz proxy das APIs na mesma origem.
-- Segurança: use HTTPS e restrinja acesso externo aos endpoints de portão.
+## Segurança
+
+- Não use cache Nginx em câmeras, snapshots ou API autenticada. Cache compartilhado pode ignorar a autorização do usuário.
+- Mantenha os headers CSP, HSTS, `nosniff`, anti-framing, referrer e permissions policy.
+- Aceite somente TLS 1.2 e 1.3.
+- Não exponha a porta 1000.
+- CORS não é necessário quando frontend e API usam a mesma origem.
+- Restrinja a rede entre aplicação e DVR, especialmente quando o equipamento só oferece HTTP.
+
+Consulte [a documentação de implantação](../docs/DEPLOYMENT.md) para o checklist completo.

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Controle de Portaria{% endblock %} - Condomínio Mirante do Vale</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script nonce="{{ CSP_NONCE }}" src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         body {
@@ -71,8 +71,8 @@
       </div>
     </div>
 
-    <script>const PROXY_URL = ""; const CSRF_TOKEN = "{{ CSRF_TOKEN|default('') }}";</script>
-    <script>
+    <script nonce="{{ CSP_NONCE }}">const PROXY_URL = ""; const CSRF_TOKEN = {{ CSRF_TOKEN|default('')|tojson }};</script>
+    <script nonce="{{ CSP_NONCE }}">
       // Register service worker
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => navigator.serviceWorker.register('/static/sw.js'));

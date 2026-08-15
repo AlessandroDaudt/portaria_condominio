@@ -1,99 +1,100 @@
-# Instalação e operação local
+# Instalação e configuração
 
 ## Pré-requisitos
 
-- Python 3.9 ou superior.
-- Acesso de rede ao DVR/Multi Box Intelbras.
-- Chrome ou Chromium para o login Selenium.
-- ChromeDriver compatível, ou acesso à internet para o `webdriver-manager` baixá-lo na primeira execução.
-- Acesso ao dispositivo nas rotas HTTP de snapshot e `/RPC2`.
+- Python 3.10 ou superior;
+- acesso de rede ao DVR/Multi Box Intelbras;
+- Chrome ou Chromium;
+- ChromeDriver compatível, no PATH ou definido em `CHROMEDRIVER_PATH`.
 
-## Instalação
-
-No diretório do projeto:
+## Ambiente Python
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+Copy-Item .env.example .env
 ```
 
-Em Linux/macOS:
+Em Linux/macOS, ative com `source .venv/bin/activate` e copie com `cp .env.example .env`.
+
+## Variáveis de ambiente
+
+Edite somente o `.env` local. O processo rejeita placeholders iniciados por `replace-with-`.
+
+| Variável | Padrão/exigência | Uso |
+|---|---|---|
+| `APP_ENV` | `development` | Use `production` em produção |
+| `FLASK_SECRET_KEY` | obrigatória em produção; 32+ caracteres | Assinatura das sessões |
+| `SESSION_COOKIE_SECURE` | segue `APP_ENV` | Sobrescreva apenas quando necessário |
+| `SESSION_LIFETIME_DAYS` | `30`, de 1 a 90 | Duração máxima da sessão persistente |
+| `REMEMBER_TOKEN_DAYS` | `30`, de 1 a 90 | Duração do token “lembrar-me” |
+| `LOGIN_MAX_ATTEMPTS` | `5` | Tentativas na janela por origem e usuário |
+| `LOGIN_WINDOW_SECONDS` | `300` | Janela do rate limit |
+| `GATE_COOLDOWN_SECONDS` | `10` | Intervalo mínimo entre acionamentos |
+| `TRUSTED_HOSTS` | obrigatória em produção | Hosts separados por vírgula |
+| `TRUST_PROXY_HEADERS` | `false` | Ative somente atrás de proxy confiável |
+| `CORS_ALLOWED_ORIGINS` | vazio | Origens explícitas separadas por vírgula |
+| `MAX_CONTENT_LENGTH` | `65536` | Limite total da requisição |
+| `MAX_FORM_MEMORY_SIZE` | `16384` | Limite de campos em memória |
+| `MAX_FORM_PARTS` | `50` | Número máximo de partes de formulário |
+| `DVR_SCHEME` | `http` | `http` ou `https` |
+| `DVR_IP` | obrigatória | Host/IP do DVR, sem protocolo |
+| `DVR_PORT` | obrigatória | Porta do DVR |
+| `DVR_USER`, `DVR_PASS` | obrigatórias | Credenciais do equipamento |
+| `DVR_VERIFY_TLS` | `true` para HTTPS | Validação do certificado |
+| `USE_SELENIUM_LOGIN` | `true` | Habilita coleta da sessão WebClient |
+| `SELENIUM_HEADLESS` | `true` | Executa navegador sem interface |
+| `CHROME_BINARY` | vazio | Chrome/Chromium alternativo |
+| `CHROMEDRIVER_PATH` | vazio | Driver provisionado localmente |
+| `PREFER_DVR_MJPEG` | `true` | Tenta stream nativo antes do fallback |
+| `SNAPSHOT_STREAM_FPS` | `4`, de 1 a 12 | FPS do fallback |
+| `STREAM_DEBUG` | `false` | Diagnóstico adicional sem segredos |
+
+Gere a chave Flask com:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-## Configuração
+Em produção, não defina `SESSION_COOKIE_SECURE=false`. Se o DVR usar certificado próprio, prefira instalar a CA confiável em vez de desativar `DVR_VERIFY_TLS`.
 
-Copie `.env.example` para `.env` e preencha os valores reais. O arquivo `.env` está no `.gitignore`.
+## Inicialização do SQLite
 
-| Variável | Obrigatória | Uso |
-|---|---:|---|
-| `DVR_IP` | sim | Endereço do DVR |
-| `DVR_PORT` | sim | Porta HTTP do DVR |
-| `DVR_USER` | sim | Usuário para snapshots e login Selenium |
-| `DVR_PASS` | sim | Senha do DVR |
-| `FLASK_SECRET_KEY` | sim em produção | Chave persistente e aleatória das sessões |
-| `CHROME_BINARY` | não | Caminho de Chrome/Chromium alternativo |
-| `CHROMEDRIVER_PATH` | não | ChromeDriver local |
-| `PREFER_DVR_MJPEG` | não | Padrão `true`; tenta MJPEG nativo antes do fallback |
-| `SNAPSHOT_STREAM_FPS` | não | Padrão `4`; FPS do fallback MJPEG |
-| `STREAM_DEBUG` | não | Padrão `false`; logs dos testes de stream |
-| `USE_SELENIUM_LOGIN` | não | Declarada no código, mas não usada no caminho atual |
-| `SELENIUM_HEADLESS` | não | Declarada no código; a rotina atual sempre adiciona `--headless` |
+`init_db.py` chama `drop_all()`; portanto, exige `ALLOW_DATABASE_RESET=true`. Ele também exige:
 
-Não copie valores reais dos arquivos históricos para o `.env.example`.
+- `SEED_ADMIN_USERNAME`, `SEED_ADMIN_PASSWORD` e dados opcionais;
+- `SEED_TEST_USERNAME`, `SEED_TEST_PASSWORD` e dados opcionais.
 
-## Inicialização do banco
+As senhas precisam ter no mínimo 12 caracteres e não podem ser iguais ao login ou placeholders.
 
 ```powershell
 python init_db.py
 ```
 
-Esse script recria todas as tabelas com `db.drop_all()` e popula câmeras 1, 2, 3 e 17, além dos usuários de exemplo. Use-o somente para uma instalação nova ou ambiente descartável; não execute em uma instalação com dados de produção.
+Depois da inicialização, volte `ALLOW_DATABASE_RESET=false`. O banco fica normalmente em `instance/portaria.db` e não deve ser versionado.
 
-As credenciais de exemplo são fracas e devem ser trocadas imediatamente. Elas existem no código do seed para permitir teste inicial.
-
-O banco SQLite esperado pelo Flask é relativo à instância da aplicação, normalmente `instance/portaria.db`. Ele é gerado em runtime e deve ser incluído em backup operacional, não no Git.
-
-## Execução do backend principal
+## Execução
 
 ```powershell
 python proxy.py
 ```
 
-O processo escuta em `0.0.0.0:1000`. Em desenvolvimento, abra a aplicação pela URL apropriada ao protocolo usado pelo proxy. A configuração atual define cookies de sessão como `Secure`; portanto, acesso HTTP direto pode não persistir a sessão corretamente. Para uso real, utilize HTTPS por Nginx.
+Abra `http://127.0.0.1:1000/login`. O servidor de desenvolvimento não deve ser exposto.
 
-Para Gunicorn em Linux:
+Produção:
 
 ```bash
-gunicorn --bind 127.0.0.1:1000 --workers 1 proxy:app
+gunicorn --bind 127.0.0.1:1000 --workers 1 --access-logfile - proxy:app
 ```
 
-Mantenha um worker enquanto os threads de monitoramento e cache continuarem dentro do processo.
+## Verificação sem acionar o equipamento
 
-## Verificações pós-instalação
+```powershell
+python -c "import ast, pathlib; [ast.parse(p.read_text(encoding='utf-8-sig'), filename=str(p)) for p in pathlib.Path('.').rglob('*.py')]; print('Sintaxe Python OK')"
+git diff --check
+git check-ignore -v .env instance/portaria.db snapshots/example.jpg capture.har
+```
 
-1. `GET /health` deve retornar `{"status":"ok"}`.
-2. Faça login com uma conta criada no banco.
-3. Confirme `GET /api/session-data` no navegador.
-4. Confirme um snapshot de uma câmera autorizada pelo ambiente.
-5. Teste o acionamento somente em janela operacional controlada.
-6. Verifique o log administrativo e a criação dos snapshots.
-
-## Problemas comuns
-
-### Selenium não obtém o cookie
-
-Verifique Chrome/Chromium, compatibilidade do driver, conectividade com o DVR e os seletores esperados pelo Web Client (`loginUsername-inputEl`, `loginPassword-inputEl`, `loginButton`). Os arquivos de diagnóstico gerados pelo código não devem ser enviados ao Git.
-
-### Snapshot falha
-
-Valide IP, porta, credenciais Digest e a disponibilidade de `cgi-bin/snapshot.cgi`. O código desativa a verificação TLS porque o fluxo usa HTTP para o dispositivo; isso deve ser considerado no isolamento de rede.
-
-### Portão não aciona
-
-Confirme que a sessão do DVR foi obtida, que o header CSRF é igual ao valor de `/api/session-data`, que o canal é 1 ou 2 e que o endpoint `/RPC2` aceita `configManager.setConfig` para `ExAlarmOut`.
+Depois, teste login, logout, bloqueio CSRF e autorização de câmera. O teste de portão deve ocorrer separadamente, com autorização operacional e possibilidade de desligamento manual.

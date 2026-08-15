@@ -18,7 +18,7 @@
 {% endblock %}
 
 {% block page_scripts %}
-<script>
+<script nonce="{{ CSP_NONCE }}">
 document.addEventListener('DOMContentLoaded', () => {
     const usersTableContainer = document.getElementById('users-table-container');
     const createUserBtn = document.getElementById('create-user-btn');
@@ -46,14 +46,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     <tbody id="users-table-body" class="divide-y divide-gray-700">
                         ${currentUsers.map(user => `
                             <tr>
-                                <td class="px-4 py-4 whitespace-nowrap text-sm font-medium text-white">${user.username}</td>
-                                <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-300">${user.display_name}</td>
-                                <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-300">${user.email1 || '-'}</td>
-                                <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-300">${user.phone_numbers.join(',<br>') || '-'}</td>
-                                <td class="px-4 py-4 whitespace-nowrap text-sm text-cyan-400">${user.role}</td>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm font-medium text-white">${escapeHtml(user.username)}</td>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-300">${escapeHtml(user.display_name)}</td>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-300">${escapeHtml(user.email1 || '-')}</td>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-300">${(user.phone_numbers || []).map(escapeHtml).join(',<br>') || '-'}</td>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm text-cyan-400">${escapeHtml(user.role)}</td>
                                 <td class="px-4 py-4 whitespace-nowrap text-sm font-medium">
-                                    <button data-user-id="${user.id}" class="edit-user-btn text-indigo-400 hover:text-indigo-300 mr-3">Editar</button>
-                                    ${currentUserData.user_id !== user.id ? `<button data-user-id="${user.id}" data-username="${user.username}" class="delete-user-btn text-red-500 hover:text-red-400">Apagar</button>` : ''}
+                                    <button data-user-id="${escapeHtml(user.id)}" class="edit-user-btn text-indigo-400 hover:text-indigo-300 mr-3">Editar</button>
+                                    ${currentUserData.user_id !== user.id ? `<button data-user-id="${escapeHtml(user.id)}" data-username="${escapeHtml(user.username)}" class="delete-user-btn text-red-500 hover:text-red-400">Apagar</button>` : ''}
                                 </td>
                             </tr>
                         `).join('')}
@@ -69,7 +69,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
         } catch (error) {
-            usersTableContainer.innerHTML = `<p class="text-red-400">Erro ao carregar utilizadores: ${error.message}</p>`;
+            usersTableContainer.innerHTML = `<p class="text-red-400">Erro ao carregar utilizadores: ${escapeHtml(error.message)}</p>`;
         }
     }
 

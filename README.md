@@ -1,95 +1,106 @@
-# Portaria Intelbras – Aplicação Flask
+# Portaria Condominial Intelbras
 
-Aplicação web (Flask) para visualização de snapshots de câmeras Intelbras e acionamento de saídas (portões) via JSON‑RPC, com autenticação, painel admin e logs.
+Aplicação Flask para visualizar câmeras Intelbras, acionar portões por JSON-RPC, administrar usuários e registrar eventos. O entrypoint recomendado é `proxy.py`.
+
+## Recursos
+
+- autenticação com senha armazenada como hash no SQLite;
+- sessão protegida, opção “lembrar-me”, logout com revogação do token e CSRF;
+- autorização por usuário para câmeras e área administrativa;
+- snapshots e fallback MJPEG;
+- acionamento serializado dos portões 1 e 2, com desligamento obrigatório da saída;
+- logs administrativos e snapshots associados aos acionamentos;
+- frontend Jinja e frontend estático compatível com Nginx.
 
 ## Requisitos
 
-- Python 3.9+
-- Acesso ao dispositivo Intelbras (IP, porta, usuário/senha)
+- Python 3.10 ou superior;
+- Chrome ou Chromium e ChromeDriver compatível para autenticação no DVR;
+- acesso de rede ao dispositivo Intelbras;
+- Nginx e HTTPS para produção.
 
-## Configuração
+## Instalação rápida
 
-1) Clonar/abrir o projeto.
+No PowerShell:
 
-2) Criar e ativar um ambiente virtual:
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
 
-- Windows (PowerShell)
-  - `python -m venv .venv`
-  - `.venv\Scripts\Activate.ps1`
+No Linux/macOS:
 
-- macOS/Linux
-  - `python3 -m venv .venv`
-  - `source .venv/bin/activate`
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
+```
 
-3) Instalar dependências:
+Edite o `.env` e substitua todos os valores iniciados por `replace-with-`. Para gerar a chave Flask:
 
-- `pip install -r requirements.txt`
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
-4) Configurar variáveis de ambiente:
+O arquivo `.env` contém segredos e nunca deve ser enviado ao Git.
 
-- Copie `.env.example` para `.env` e ajuste os valores:
-  - `DVR_IP` e `DVR_PORT` – endereço do dispositivo
-  - `DVR_USER` e `DVR_PASS` – credenciais (HTTP Digest)
-  - `FLASK_SECRET_KEY` – chave secreta do Flask
-  - (Opcional) `USE_SELENIUM_LOGIN` – `true|false` (padrão: true)
-  - (Opcional) `SELENIUM_HEADLESS` – `true|false` (padrão: true)
-  - (Opcional) `CHROME_BINARY` – caminho do executável do Chrome/Chromium
-  - (Opcional) `CHROMEDRIVER_PATH` – caminho do chromedriver (se não puder baixar)
+## Banco inicial
 
-5) Inicializar o banco de dados (opcional, cria usuários e câmeras de exemplo):
+`init_db.py` recria completamente o banco. Em uma instalação nova ou descartável:
 
-- `python init_db.py`
+1. defina usuários e senhas fortes em `SEED_*`;
+2. altere temporariamente `ALLOW_DATABASE_RESET=true`;
+3. execute `python init_db.py`;
+4. volte `ALLOW_DATABASE_RESET=false`.
+
+Não existem credenciais padrão embutidas no código.
 
 ## Execução
 
-- `python proxy.py`
-- Acesse `http://127.0.0.1:8000/login`
-- Logins iniciais (se usou o init_db.py):
-  - admin/admin (admin)
-  - teste/teste (usuário comum)
+```powershell
+python proxy.py
+```
 
-## Como funciona
+A aplicação inicia em `http://127.0.0.1:1000/login`. Em produção, use:
 
-- Snapshots de câmeras: `GET /camera/<canal>` faz proxy para `cgi-bin/snapshot.cgi` no DVR com HTTP Digest.
-- Acionamento de portões: `POST /gate/<canal>` envia pulso ON/OFF em `ExAlarmOut` via JSON‑RPC em `/RPC2` (com proteção CSRF simples por header).
-  - Autenticação do dispositivo para RPC: o app realiza um login headless via Selenium para obter o cookie `WebClientSessionID` e reutiliza a sessão por ~10 minutos.
-  - Na primeira tentativa de abrir portão, pode demorar alguns segundos para concluir o login headless.
-- Autenticação: `POST /api/login` (remember me opcional), `POST /api/logout`, dados de sessão em `GET /api/session-data`.
-- Admin: CRUD de usuários e listagem de logs.
+```bash
+gunicorn --bind 127.0.0.1:1000 --workers 1 proxy:app
+```
 
-## Notas de segurança
+Mantenha um worker enquanto o monitor do dispositivo, os locks e os caches forem locais ao processo.
 
-- O endpoint de gate foi alterado para `POST` e exige header `X-CSRF-Token` (o frontend já envia automaticamente).
-- Ajuste `FLASK_SECRET_KEY`, troque senhas padrão e use HTTPS em produção.
+## Configuração essencial
 
-## Estrutura relevante
+| Variável | Finalidade |
+|---|---|
+| `APP_ENV` | Use `production` em produção |
+| `FLASK_SECRET_KEY` | Chave aleatória com pelo menos 32 caracteres |
+| `TRUSTED_HOSTS` | Hosts aceitos pelo Flask |
+| `DVR_SCHEME`, `DVR_IP`, `DVR_PORT` | Endereço do dispositivo |
+| `DVR_USER`, `DVR_PASS` | Credenciais do DVR |
+| `DVR_VERIFY_TLS` | Validação do certificado quando o DVR usa HTTPS |
+| `CHROME_BINARY`, `CHROMEDRIVER_PATH` | Binários opcionais do Selenium |
+| `CORS_ALLOWED_ORIGINS` | Origens explícitas; vazio mantém CORS desativado |
 
-- `proxy.py` – app principal Flask + SQLAlchemy + templates
-- `templates/` – páginas (login, dashboard, users, logs, profile)
-- `init_db.py` – seed do banco (SQLite)
-- `requirements.txt` – dependências do app
-- `.env.example` – exemplo de configuração
+Todas as opções estão descritas em [docs/SETUP.md](docs/SETUP.md).
 
-Protótipos legados:
-- `app.py` e `python/` – alternativa baseada em Selenium (não necessária para o app principal)
-- `frontend/` – frontend antigo não utilizado pelo app principal
+## Estrutura
 
-## Produção (dicas)
+- `proxy.py`: aplicação principal;
+- `templates/` e `static/`: frontend servido pelo Flask;
+- `frontend/`: frontend estático usado pela configuração Nginx;
+- `init_db.py`: inicialização destrutiva e controlada do SQLite;
+- `deploy/` e `nginx/`: exemplos de implantação;
+- `python/` e `app.py`: protótipos legados saneados, fora do caminho principal;
+- `docs/`: arquitetura, API, instalação e implantação.
 
-- Execute com um WSGI server (ex.: gunicorn) atrás de um proxy (ex.: Nginx)
-- Defina `debug=False` e restrinja o host
-- Armazene `.env` e o banco em local seguro
+## Segurança
 
-## Observações sobre Selenium
+Antes de publicar, leia [SECURITY.md](SECURITY.md) e o [relatório da revisão](security_best_practices_report.md). O sistema controla equipamento físico: use HTTPS, rede restrita, contas individuais, backup e monitoramento. Arquivos `.env`, bancos, HARs, logs, PDFs locais, screenshots e snapshots são ignorados pelo Git.
 
-- O acionamento de portão usa Selenium (por padrão headless) para obter a sessão do Web Client do DVR.
-- O `webdriver-manager` baixa automaticamente o ChromeDriver compatível; é necessário acesso à internet na primeira execução (ou provisionar o binário previamente).
-- Caso seu ambiente não permita downloads, instale manualmente o Chrome/Chromium e o ChromeDriver compatível e deixe-os no PATH.
-- Alternativamente, defina `CHROME_BINARY` (para apontar o Chrome/Chromium) e `CHROMEDRIVER_PATH` (para apontar o driver local), ou desative com `USE_SELENIUM_LOGIN=false` (não recomendado, RPC tende a recusar sem sessão válida).
+## Documentação
 
-### Solução de problemas (Selenium)
-- Erro: “Falha ao obter sessão do dispositivo (Selenium).”
-  - Verifique se o Chrome/Chromium está instalado e acessível.
-  - Permita o download do ChromeDriver pelo `webdriver-manager` na primeira execução; ou configure `CHROMEDRIVER_PATH` para um driver local.
-  - Se possível, habilite temporariamente a internet do servidor apenas para baixar o driver uma vez.
-  - Consulte arquivos `selenium_error.png` e `selenium_error.html` gerados na raiz para diagnóstico.
+Comece pelo [índice da documentação](docs/README.md). Para contribuir, consulte [CONTRIBUTING.md](CONTRIBUTING.md).

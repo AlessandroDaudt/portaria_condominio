@@ -1,57 +1,74 @@
-# Segurança
+# Política e operação de segurança
 
-Este documento registra riscos observados no estado atual. Ele não afirma que o sistema está pronto para exposição pública.
+Este sistema visualiza câmeras e produz efeitos físicos. Não o exponha diretamente à internet nem trate uma instalação de desenvolvimento como pronta para produção.
 
-## Bloqueadores antes de qualquer publicação
+## Controles implementados
 
-1. Rotacionar as credenciais do DVR e a chave Flask. O diretório contém valores sensíveis em `.env`, protótipos, documentação histórica e capturas de rede.
-2. Invalidar sessões/cookies que tenham aparecido em scripts ou HARs.
-3. Confirmar que nenhum segredo entrou em um commit, tag, branch ou remote. O `.gitignore` evita novos adds, mas não limpa histórico nem blobs já existentes.
-4. Trocar os usuários e senhas de seed (`admin`/`admin` e `teste`/`teste`) antes de operar.
-5. Restringir o acesso às rotas de acionamento e garantir HTTPS, rede privada e autenticação adequada.
+- segredos e dados operacionais são lidos do ambiente; valores de exemplo são rejeitados;
+- senhas da aplicação são armazenadas com o mecanismo de hash do Werkzeug;
+- cookies são `HttpOnly`, `SameSite=Lax` e seguros por padrão em produção;
+- tokens persistentes são armazenados como hash e revogados no logout ou troca de senha;
+- login tem limitação de tentativas por origem e usuário;
+- todas as mutações autenticadas exigem token CSRF;
+- role e usuário são recarregados do banco a cada rota protegida;
+- usuários comuns acessam somente as câmeras associadas;
+- logs, usuários e snapshots arquivados são restritos a administradores;
+- entradas exibidas no navegador são escapadas e há Content Security Policy;
+- CORS permanece desativado até que origens explícitas sejam configuradas;
+- host, tamanho de requisição, formulários e headers de proxy são configuráveis;
+- acionamentos são serializados, não têm retry automático e sempre tentam enviar OFF;
+- a recriação do banco exige autorização explícita em `ALLOW_DATABASE_RESET`;
+- o service worker não armazena páginas autenticadas, câmeras nem respostas de API;
+- os exemplos Nginx não mantêm cache compartilhado de respostas autenticadas.
 
-## Riscos técnicos observados
+## Requisitos de produção
 
-### Segredos e material operacional
+1. Defina `APP_ENV=production`, uma `FLASK_SECRET_KEY` aleatória e `TRUSTED_HOSTS`.
+2. Use HTTPS no cliente e, se suportado, HTTPS validado até o DVR.
+3. Quando o DVR só aceitar HTTP, mantenha-o em rede privada e restrinja o tráfego entre aplicação e dispositivo.
+4. Execute o Gunicorn em `127.0.0.1`, atrás do Nginx, com usuário sem privilégios.
+5. Use um worker até que locks, rate limiting, cache de sessão e monitor sejam externalizados.
+6. Restrinja permissões de `.env`, `instance/` e `snapshots/`.
+7. Crie contas individuais e senhas únicas; não compartilhe a conta administrativa.
+8. Defina retenção, backup e controle de acesso para logs, SQLite e imagens.
+9. Teste o acionamento somente em janela operacional controlada.
 
-Há credenciais hardcoded em protótipos e material de captura com dados de sessão. O endereço do dispositivo e detalhes de infraestrutura também aparecem em arquivos locais. Esses arquivos devem permanecer fora de um repositório público.
+## Material que não pode entrar no Git
 
-### Transporte até o DVR
+- qualquer `.env` real;
+- bancos SQLite e backups;
+- HARs, cookies, IDs de sessão e capturas do WebInspector;
+- snapshots de câmera e imagens de diagnóstico;
+- logs e dumps;
+- documentos de fabricante sem licença de redistribuição confirmada.
 
-As requisições para o DVR usam HTTP e `verify=False`, com avisos TLS desativados. O isolamento de rede precisa ser tratado como requisito; não considerar esse canal equivalente a HTTPS.
+As regras de `.gitignore` reduzem acidentes, mas não removem arquivos já versionados nem limpam o histórico.
 
-### Cookies e sessão
+## Histórico e rotação
 
-Os cookies estão configurados como `Secure`, `HTTPOnly` e `SameSite=Lax`, o que é adequado para o cenário HTTPS, mas pode impedir o login em HTTP direto. A sessão persistente tem duração longa e o login atual marca a sessão como permanente independentemente de `remember_me`; revisar essa decisão antes de uso externo.
+Antes de tornar o repositório público, execute um scanner de segredos em todos os commits e revise a versão anterior de `.env.example`, que continha identificadores operacionais. Se qualquer segredo real tiver sido publicado:
 
-### CSRF e autorização
+1. revogue ou rotacione a credencial no sistema de origem;
+2. invalide sessões e cookies relacionados;
+3. remova o dado do histórico com uma ferramenta apropriada;
+4. coordene qualquer atualização forçada do remote com os demais colaboradores.
 
-O acionamento de portão valida `X-CSRF-Token`. As rotas de criação/edição de usuários não têm a mesma proteção explícita. A relação de permissões de câmeras existe no banco, mas o endpoint de sessão atualmente expõe todas as câmeras a qualquer usuário autenticado. A role recebida na criação de usuário também precisa de validação de domínio.
+Reescrever Git não revoga um segredo já copiado.
 
-### Conteúdo HTML
+## Checklist de release
 
-Algumas telas montam HTML com `innerHTML` usando dados de usuário, logs e contatos. Antes de aceitar dados não confiáveis, aplicar escaping/sanitização e uma política de conteúdo adequada.
+- [ ] Nenhum placeholder `replace-with-` permanece no `.env`.
+- [ ] Credenciais do DVR e chaves foram rotacionadas para o ambiente.
+- [ ] `SESSION_COOKIE_SECURE` não foi desativado em produção.
+- [ ] `DVR_VERIFY_TLS` está habilitado quando o esquema é HTTPS.
+- [ ] `CORS_ALLOWED_ORIGINS` está vazio ou contém apenas origens necessárias.
+- [ ] `git diff --cached` e o histórico passaram por scanner de segredos.
+- [ ] `.env`, banco, snapshots, HARs, logs e capturas não estão no staging.
+- [ ] Login, logout, CSRF, autorização de câmera/admin e limitação de tentativas foram testados.
+- [ ] A falha do DVR e o envio de OFF foram testados sem produzir pulso duplicado.
+- [ ] `nginx -t` foi executado e HTTPS está válido.
+- [ ] Backup, retenção, auditoria e procedimento manual de contingência estão definidos.
 
-### Comando físico
+## Comunicação de vulnerabilidades
 
-`POST /gate/1` e `POST /gate/2` produzem efeito físico e ambos ligam as duas saídas por cinco segundos. O retry após estado não confirmado pode produzir um segundo pulso. Use autenticação forte, restrição de rede, logs monitorados e testes controlados.
-
-### Inicialização destrutiva
-
-`init_db.py` executa `db.drop_all()`. Nunca use esse script para migração ou em um banco de produção.
-
-### Threads dentro do servidor web
-
-O monitor de portões e o cache de sessão são threads internos. Com múltiplos workers, podem existir monitores duplicados e estados divergentes. A implantação atual deve usar um worker ou uma arquitetura de coordenação explícita.
-
-## Checklist mínimo de release
-
-- [ ] Rotacionar credenciais e segredos.
-- [ ] Remover do staging qualquer `.env`, banco, snapshot, log, PNG, HAR ou PDF não autorizado.
-- [ ] Revisar `git diff --cached` e executar um scanner de segredos.
-- [ ] Definir `FLASK_SECRET_KEY` aleatória e exclusiva por ambiente.
-- [ ] Alterar/remover usuários de seed.
-- [ ] Publicar somente atrás de HTTPS e Nginx restrito.
-- [ ] Testar login, logout, expiração, CSRF, autorização admin e falhas do DVR.
-- [ ] Confirmar backup, retenção e controle de acesso do SQLite/snapshots.
-- [ ] Registrar quem pode acionar cada portão e como auditar os eventos.
+Não abra uma issue pública com credenciais, endereços internos, imagens ou dados pessoais. Envie um relato privado ao mantenedor do repositório com impacto, versão afetada e passos mínimos de reprodução, removendo todos os segredos.

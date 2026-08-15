@@ -7,7 +7,7 @@
 - `.env.example` sem valores reais.
 - `templates/`, `static/`, `frontend/`, `deploy/` e configurações Nginx após revisão dos paths e segredos de ambiente.
 - `README.md`, `doc.txt` e a documentação em `docs/`, após revisão de conteúdo sensível.
-- Scripts legados somente se o histórico for desejado e após saneamento de segredos.
+- Scripts legados saneados, quando úteis para o histórico técnico.
 
 ## Não deve ser versionado
 
@@ -20,13 +20,13 @@
 
 O `.gitignore` criado cobre esses casos, mas ignore regras não substituem a revisão de `git diff --cached` antes de um commit.
 
-## Observações sobre o estado Git
+## Estado Git
 
-- Não há commits locais.
-- Não há remote configurado.
-- O banco de objetos local contém blobs não referenciados. Como não há commits nem remote, eles não constituem um histórico publicado, mas reforçam a necessidade de rotacionar credenciais e revisar o conteúdo antes de enviar o repositório.
-- A preparação atual não cria commit nem faz push.
+- A branch principal é `main`.
+- O remote `origin` aponta para o repositório GitHub do projeto.
+- O primeiro commit já existe no remote; portanto, remover um valor no commit atual não o remove do histórico.
+- Antes de tornar o projeto público, revise todos os commits com um scanner de segredos e siga a seção de histórico de `SECURITY.md`.
 
 ## Tamanho e privacidade
 
-Snapshots, PDF e HARs são grandes ou sensíveis. Mantê-los fora do Git reduz risco de vazamento e tamanho do repositório. Se algum arquivo for indispensável, publique-o em armazenamento apropriado, com licença e controle de acesso, e documente apenas o local/revisão.
+Snapshots, PDF e HARs são grandes ou sensíveis e estão fora do Git. Se algum arquivo for indispensável, publique-o em armazenamento apropriado, com licença e controle de acesso, e documente apenas o local/revisão.

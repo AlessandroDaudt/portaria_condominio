@@ -1,8 +1,5 @@
-const CACHE_NAME = 'portaria-pwa-v1';
+const CACHE_NAME = 'portaria-pwa-v2';
 const CORE_ASSETS = [
-  '/',
-  '/login',
-  '/dashboard',
   '/static/manifest.webmanifest',
   '/static/icons/icon.svg'
 ];
@@ -24,8 +21,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || !url.pathname.startsWith('/static/')) return;
   event.respondWith(
-    caches.match(req).then((res) => res || fetch(req).catch(() => caches.match('/'))) 
+    caches.match(req).then((res) => res || fetch(req))
   );
 });
-

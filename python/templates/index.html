@@ -10,7 +10,11 @@
     <div class="container">
         <div class="header">
             <h1>Painel de Controle</h1>
-            <p>Bem-vindo, {{ username }}! <a href="{{ url_for('logout') }}">Sair</a></p>
+            <p>Bem-vindo, {{ username }}!</p>
+            <form method="post" action="{{ url_for('logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="button">Sair</button>
+            </form>
         </div>
 
         <div class="controls">
@@ -20,6 +24,7 @@
 
         <div id="status-message" class="status-message">Pronto para receber comandos.</div>
     </div>
+    <meta name="csrf-token" content="{{ csrf_token }}">
     <script src="{{ url_for('static', filename='js/script.js') }}"></script>
 </body>
 </html>

@@ -36,14 +36,6 @@ HTTP_API_V3_59_Intelbras.pdf
 python/alarme manual web.txt
 python/autenticação.txt
 
-# Protótipos com credenciais ou IDs de sessão embutidos
-app.py
-intelbraspy.py
-python/abertura portao*.py
-python/debug.py
-python/intelbraspy.py
-python/teste com login.py
-
 # Sistema operacional e editores
 .DS_Store
 Thumbs.db

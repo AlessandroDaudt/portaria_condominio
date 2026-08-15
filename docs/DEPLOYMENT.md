@@ -1,66 +1,89 @@
 # Implantação
 
-## Topologia recomendada
+## Topologia suportada
 
 ```text
-Internet/LAN HTTPS
-        |
-      Nginx :443
-        |
-  frontend estático (frontend/)
-        +--> /api/, /gate/, /camera/, /snapshots/ --> Gunicorn :1000
-                                                        |
-                                     SQLite + Selenium + DVR Intelbras
+Cliente HTTPS -> Nginx :443 -> Gunicorn 127.0.0.1:1000 -> DVR em rede privada
+                                      |
+                              SQLite e snapshots
 ```
+
+Não exponha Gunicorn nem o DVR diretamente à internet.
 
 ## Backend
 
-O entrypoint WSGI é `proxy:app`. A porta usada nas configurações existentes é `1000`:
-
 ```bash
-gunicorn --bind 127.0.0.1:1000 --workers 1 --access-logfile - proxy:app
+gunicorn --bind 127.0.0.1:1000 --workers 1 --access-logfile - --error-logfile - proxy:app
 ```
 
-Não exponha a porta do Gunicorn diretamente à internet. Restrinja-a ao host local ou à rede interna do Nginx.
+Use um usuário de serviço sem privilégios e um diretório de trabalho estável. O processo precisa escrever em `instance/` e `snapshots/`, mas não deve ter acesso desnecessário ao restante do sistema.
+
+No `.env` de produção:
+
+```dotenv
+APP_ENV=production
+TRUSTED_HOSTS=portaria.example.com
+TRUST_PROXY_HEADERS=true
+CORS_ALLOWED_ORIGINS=
+```
+
+Defina também chave, credenciais e hosts reais. Não armazene o `.env` dentro de uma imagem pública ou do repositório.
 
 ## Nginx
 
-Há três referências diferentes:
+Referências disponíveis:
 
-- `deploy/nginx.conf.example`: exemplo genérico, sem os certificados do ambiente.
-- `nginx/sites-available/intelbras`: configuração específica com HTTPS, domínio, root `/op/intelbras2` e proxy para `127.0.0.1:1000`.
-- `nginx/sites-enabled/intelbras`: cópia habilitada da configuração, mas não idêntica à de `sites-available`.
+- `deploy/nginx.conf.example`: exemplo genérico;
+- `nginx/sites-available/intelbras`: configuração HTTPS do ambiente;
+- `nginx/sites-enabled/intelbras`: cópia habilitada.
 
-Antes de instalar, valide com `nginx -t` no servidor e substitua os caminhos de certificado, domínio, root e logs conforme o ambiente.
+As configurações aplicam CSP, anti-framing, `nosniff`, referrer policy, permissions policy e limite de body. A versão HTTPS também aplica HSTS.
 
-O frontend estático esperado é o conteúdo de `frontend/`, copiado para o root configurado pelo Nginx. A configuração encaminha:
+Elas encaminham:
 
-- `/api/` para o backend;
-- `/gate/` para o backend;
-- `/cameras/<id>/snapshot.jpg` para `/camera/<id>` no backend;
-- `/snapshots/` para o backend somente na cópia `sites-available` atual;
-- `/login` para `/login.html`;
-- CSS, JavaScript, imagens, SVG e manifesto como arquivos estáticos.
+- `/api/` e `/gate/` ao Flask;
+- `/cameras/<id>/snapshot.jpg` para `/camera/<id>`;
+- `/snapshots/` ao Flask;
+- assets estáticos ao diretório `frontend/`.
 
-## HTTPS e cookies
+Não habilite `proxy_cache` em câmeras, API ou snapshots autenticados. Um cache compartilhado pode servir a resposta de um usuário para outro.
 
-O Flask define `SESSION_COOKIE_SECURE=True`, `HTTPOnly=True` e `SameSite=Lax`; o cookie `remember_token` também é seguro e HTTPOnly. Portanto, o acesso de produção deve ocorrer sob HTTPS. O proxy deve encaminhar `X-Forwarded-Proto` para manter o contexto correto.
+Antes de recarregar:
 
-## Serviço do sistema
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+```
 
-Um serviço de produção deve:
+Valide certificado, redirecionamento HTTP→HTTPS, headers, tamanho máximo e todos os caminhos protegidos.
 
-- executar com usuário sem privilégios;
-- carregar `.env` fora do repositório;
-- possuir permissões restritas para `instance/` e `snapshots/`;
-- reiniciar apenas conforme política operacional, porque reiniciar perde o cache de sessão do DVR;
-- registrar stdout/stderr e erros do Nginx em local protegido;
-- iniciar depois de rede e dependências do Chrome estarem disponíveis.
+## TLS
 
-## Cuidado com múltiplos workers
+- aceite apenas TLS 1.2 e 1.3;
+- automatize renovação do certificado;
+- mantenha `SESSION_COOKIE_SECURE` ativo;
+- não ative `TRUST_PROXY_HEADERS` quando o backend puder ser acessado por clientes não confiáveis;
+- prefira HTTPS validado até o DVR; se indisponível, isole esse segmento de rede.
 
-O código mantém em memória o `WebClientSessionID`, os workers de snapshots e flags de inicialização. Cada worker do Gunicorn teria sua própria cópia e seus próprios threads. Use um worker até que esses recursos sejam externalizados ou coordenados.
+## Estado local ao processo
 
-## Backup e recuperação
+Rate limit, locks, sessão do DVR, monitor e workers de snapshot são locais ao processo. Vários workers não compartilham estado e podem duplicar monitores. Use um worker até externalizar a coordenação.
 
-Faça backup do banco SQLite e dos snapshots apenas conforme a política de retenção do condomínio. Nunca copie `.env`, cookies, dumps HAR ou imagens de diagnóstico para um repositório. Em caso de restauração, valide permissões dos arquivos e troque as credenciais caso o backup tenha circulado fora do ambiente confiável.
+## Dados, backup e retenção
+
+- proteja `instance/portaria.db` e `snapshots/` com permissões do sistema;
+- faça backups consistentes e criptografados;
+- defina prazo de retenção para imagens e logs;
+- teste restauração;
+- nunca copie HARs, screenshots de diagnóstico, cookies ou `.env` para o Git.
+
+## Checklist pós-implantação
+
+1. `GET /health` responde apenas pelos caminhos esperados.
+2. Host não autorizado é rejeitado.
+3. Cookie de sessão possui `Secure`, `HttpOnly` e `SameSite=Lax`.
+4. Rotas mutáveis falham sem CSRF.
+5. Usuário comum não acessa outra câmera, logs, usuários ou snapshots.
+6. Rate limit retorna `429` após tentativas inválidas.
+7. Nginx não armazena respostas autenticadas em cache.
+8. Um teste físico controlado confirma ON, OFF e ausência de retry.

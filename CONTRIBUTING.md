@@ -10,7 +10,7 @@
 
 ## Organização de alterações
 
-- Não misture atualização de dependências, correção de segurança e alteração funcional no mesmo commit.
+- Mantenha cada commit coeso. Atualizações de dependências podem acompanhar uma correção de segurança quando forem parte da mesma revisão e estiverem documentadas.
 - Preserve a distinção entre `proxy.py` (principal), `templates/` (frontend Flask) e `frontend/`/`python/` (legado ou implantação estática).
 - Não use `init_db.py` como ferramenta de migração.
 - Ao alterar uma rota ou variável de ambiente, atualize `docs/API.md` ou `docs/SETUP.md`.
@@ -19,11 +19,11 @@
 
 ```powershell
 python -c "import ast, pathlib; [ast.parse(p.read_text(encoding='utf-8'), filename=str(p)) for p in pathlib.Path('.').rglob('*.py')]; print('Python syntax OK')"
-git check-ignore -v .env instance/portaria.db snapshots/example.jpg python/device_api.log mirantedovale.app.br.har
+git check-ignore -v .env instance/portaria.db snapshots/example.jpg python/device_api.log capture.har
 ```
 
 A validação acima não conecta ao DVR, não executa Selenium e não inicia threads do Flask.
 
 ## Commit e envio
 
-Use commits pequenos e descritivos. Antes de configurar um remote, defina se o repositório será privado; o código integra um dispositivo físico e o histórico local contém material sensível. O primeiro envio deve ser feito somente após o checklist de `SECURITY.md`.
+Use commits pequenos e descritivos. O projeto já possui `origin`; confirme branch, staging e destino antes de qualquer push. Como o código integra um dispositivo físico, o envio deve ocorrer somente após o checklist de `SECURITY.md` e revisão do histórico.

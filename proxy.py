@@ -4,7 +4,8 @@ import os
 import json
 import secrets
 import logging
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timezone, timedelta
 from threading import Thread, Event, Lock
 
 # Selenium (para obter cookie de sessão do WebClient quando necessário)
@@ -18,28 +19,66 @@ try:
     SELENIUM_AVAILABLE = True
 except Exception:
     SELENIUM_AVAILABLE = False
-from datetime import datetime, timedelta
-from flask import Flask, Response, request, session, jsonify, redirect, url_for, send_from_directory, render_template
+from flask import Flask, Response, request, session, jsonify, redirect, url_for, send_from_directory, render_template, g
 import hashlib
 from flask_cors import CORS  # Importa a biblioteca CORS
 from requests.auth import HTTPDigestAuth
 from dotenv import load_dotenv
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 from functools import wraps
 from pathlib import Path
 
 # Carrega as variáveis de ambiente do ficheiro .env
 load_dotenv()
 
+
+def env_bool(name, default=False):
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def env_int(name, default, minimum, maximum):
+    raw = os.getenv(name, str(default)).strip()
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} deve ser um número inteiro.") from exc
+    if not minimum <= value <= maximum:
+        raise RuntimeError(f"{name} deve estar entre {minimum} e {maximum}.")
+    return value
+
+
+def required_env(name):
+    value = os.getenv(name, "").strip()
+    if not value:
+        raise RuntimeError(f"Variável de ambiente obrigatória ausente: {name}")
+    if value.casefold().startswith("replace-with-"):
+        raise RuntimeError(f"Substitua o valor de exemplo da variável {name}.")
+    return value
+
+
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+if APP_ENV not in {"development", "testing", "production"}:
+    raise RuntimeError("APP_ENV deve ser development, testing ou production.")
+IS_PRODUCTION = APP_ENV == "production"
+
 # --- Configurações do DVR ---
-DVR_IP = os.getenv("DVR_IP")
-DVR_PORT = os.getenv("DVR_PORT")
-DVR_USER = os.getenv("DVR_USER")
-DVR_PASS = os.getenv("DVR_PASS")
+DVR_SCHEME = os.getenv("DVR_SCHEME", "http").strip().lower()
+if DVR_SCHEME not in {"http", "https"}:
+    raise RuntimeError("DVR_SCHEME deve ser 'http' ou 'https'.")
+DVR_IP = required_env("DVR_IP")
+DVR_PORT = required_env("DVR_PORT")
+DVR_USER = required_env("DVR_USER")
+DVR_PASS = required_env("DVR_PASS")
+DVR_VERIFY_TLS = env_bool("DVR_VERIFY_TLS", DVR_SCHEME == "https")
+DVR_BASE_URL = f"{DVR_SCHEME}://{DVR_IP}:{DVR_PORT}"
 # Selenium/device session options
-USE_SELENIUM_LOGIN = os.getenv("USE_SELENIUM_LOGIN", "true").lower() in ("1", "true", "yes")
-SELENIUM_HEADLESS = os.getenv("SELENIUM_HEADLESS", "true").lower() in ("1", "true", "yes")
+USE_SELENIUM_LOGIN = env_bool("USE_SELENIUM_LOGIN", True)
+SELENIUM_HEADLESS = env_bool("SELENIUM_HEADLESS", True)
 CHROME_BINARY = os.getenv("CHROME_BINARY")  # opcional
 CHROMEDRIVER_PATH = os.getenv("CHROMEDRIVER_PATH")  # opcional
 # --------------------------
@@ -48,27 +87,80 @@ app = Flask(__name__, template_folder='templates')
 # Chave secreta para gerir sessões de login. Carrega de uma variável de ambiente
 # para garantir persistência entre reinícios. Se não definida, gera uma aleatória.
 # Em produção, DEVE ser uma string longa e aleatória definida no ambiente.
-app.config['SECRET_KEY'] = os.getenv('FLASK_SECRET_KEY', os.urandom(24))
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///portaria.db' # Usaremos um arquivo de banco de dados SQLite
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+flask_secret_key = os.getenv("FLASK_SECRET_KEY", "").strip()
+if not flask_secret_key:
+    if IS_PRODUCTION:
+        raise RuntimeError("FLASK_SECRET_KEY é obrigatória em produção.")
+    flask_secret_key = secrets.token_hex(32)
+elif len(flask_secret_key) < 32 or flask_secret_key.casefold().startswith("replace-with-"):
+    raise RuntimeError("FLASK_SECRET_KEY deve ter pelo menos 32 caracteres aleatórios.")
+
+session_cookie_secure = env_bool("SESSION_COOKIE_SECURE", IS_PRODUCTION)
+if IS_PRODUCTION and not session_cookie_secure:
+    raise RuntimeError("SESSION_COOKIE_SECURE não pode ser desativado em produção.")
+
+app.config.update(
+    SECRET_KEY=flask_secret_key,
+    SQLALCHEMY_DATABASE_URI="sqlite:///portaria.db",
+    SQLALCHEMY_TRACK_MODIFICATIONS=False,
+    SESSION_COOKIE_SECURE=session_cookie_secure,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=timedelta(
+        days=env_int("SESSION_LIFETIME_DAYS", 30, 1, 90)
+    ),
+    MAX_CONTENT_LENGTH=env_int("MAX_CONTENT_LENGTH", 65536, 1024, 1048576),
+    MAX_FORM_MEMORY_SIZE=env_int("MAX_FORM_MEMORY_SIZE", 16384, 1024, 262144),
+    MAX_FORM_PARTS=env_int("MAX_FORM_PARTS", 50, 1, 200),
+)
+
+trusted_hosts = [
+    host.strip() for host in os.getenv("TRUSTED_HOSTS", "").split(",") if host.strip()
+]
+if IS_PRODUCTION and not trusted_hosts:
+    raise RuntimeError("TRUSTED_HOSTS é obrigatória em produção.")
+if IS_PRODUCTION and "*" in trusted_hosts:
+    raise RuntimeError("TRUSTED_HOSTS não pode usar curinga global em produção.")
+if trusted_hosts:
+    app.config["TRUSTED_HOSTS"] = trusted_hosts
+
+if env_bool("TRUST_PROXY_HEADERS", False):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
 db = SQLAlchemy(app)
-# CORS não é mais estritamente necessário se o HTML for servido pelo Flask,
-# mas é bom manter para flexibilidade futura.
-CORS(app, supports_credentials=True)
 
-# Cookies de sessão mais seguros sob HTTPS
-app.config['SESSION_COOKIE_SECURE'] = True
-app.config['SESSION_COOKIE_HTTPONLY'] = True
-app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+# CORS fica desativado por padrão. Habilite apenas origens confiáveis e explícitas.
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+if cors_origins:
+    if any(origin == "*" or origin.casefold() == "null" for origin in cors_origins):
+        raise RuntimeError("CORS_ALLOWED_ORIGINS exige origens explícitas e confiáveis.")
+    CORS(
+        app,
+        resources={r"/api/*": {"origins": cors_origins}, r"/gate/*": {"origins": cors_origins}},
+        supports_credentials=True,
+        methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-CSRF-Token", "X-Requested-With"],
+    )
 
-# Desativa os avisos sobre conexões não seguras, pois estamos a aceder a um dispositivo local.
-requests.packages.urllib3.disable_warnings()
+# Desativa o aviso apenas quando o operador opta explicitamente por TLS sem validação.
+if DVR_SCHEME == "https" and not DVR_VERIFY_TLS:
+    requests.packages.urllib3.disable_warnings()
+
+
+@app.before_request
+def prepare_request_security_context():
+    g.csp_nonce = secrets.token_urlsafe(18)
 
 # Injeta variáveis globais nos templates (ex.: CSRF token)
 @app.context_processor
 def inject_globals():
     return {
-        'CSRF_TOKEN': session.get('csrf_token', '')
+        'CSRF_TOKEN': session.get('csrf_token', ''),
+        'CSP_NONCE': getattr(g, 'csp_nonce', ''),
     }
 
 # Healthcheck simples para Nginx/upstreams
@@ -79,9 +171,9 @@ def health():
 # -----------------
 # Configuração de streaming
 # -----------------
-PREFER_DVR_MJPEG = os.getenv('PREFER_DVR_MJPEG', 'true').lower() in ("1", "true", "yes")
-SNAPSHOT_STREAM_FPS = int(os.getenv('SNAPSHOT_STREAM_FPS', '4'))  # usado no fallback para gerar MJPEG via snapshots
-STREAM_DEBUG = os.getenv('STREAM_DEBUG', 'false').lower() in ("1", "true", "yes")
+PREFER_DVR_MJPEG = env_bool("PREFER_DVR_MJPEG", True)
+SNAPSHOT_STREAM_FPS = env_int("SNAPSHOT_STREAM_FPS", 4, 1, 12)
+STREAM_DEBUG = env_bool("STREAM_DEBUG", False)
 _snapshot_workers = {}
 
 class SnapshotWorker:
@@ -100,12 +192,12 @@ class SnapshotWorker:
             self.thread.start()
 
     def _run(self):
-        snapshot_url = f"http://{DVR_IP}:{DVR_PORT}/cgi-bin/snapshot.cgi?channel={self.channel}"
+        snapshot_url = f"{DVR_BASE_URL}/cgi-bin/snapshot.cgi?channel={self.channel}"
         auth = HTTPDigestAuth(DVR_USER, DVR_PASS)
         while not self.stop_event.is_set():
             t0 = time.time()
             try:
-                r = requests.get(snapshot_url, auth=auth, timeout=6, verify=False)
+                r = requests.get(snapshot_url, auth=auth, timeout=6, verify=DVR_VERIFY_TLS)
                 if r.ok and r.content:
                     self.last_frame = r.content
                     self.last_ts = time.time()
@@ -131,9 +223,36 @@ def get_or_start_snapshot_worker(channel):
 def redirect_unauthorized(response):
     try:
         if response.status_code == 401 and not request.path.startswith('/api/'):
-            return redirect(url_for('login_page'))
+            response = redirect(url_for('login_page'))
     except Exception:
         pass
+
+    nonce = getattr(g, "csp_nonce", "")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "; ".join(
+            [
+                "default-src 'self'",
+                f"script-src 'self' 'nonce-{nonce}' https://cdn.tailwindcss.com",
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+                "font-src 'self' https://fonts.gstatic.com",
+                "img-src 'self' data: https://placehold.co",
+                "connect-src 'self'",
+                "object-src 'none'",
+                "base-uri 'self'",
+                "form-action 'self'",
+                "frame-ancestors 'none'",
+            ]
+        ),
+    )
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+    )
+    if request.path.startswith("/api/") or request.path == "/login":
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 # -----------------
@@ -145,7 +264,8 @@ def get_session_via_selenium_once():
         logging.error("Selenium não está disponível no ambiente atual.")
         return None
     options = webdriver.ChromeOptions()
-    options.add_argument('--headless')
+    if SELENIUM_HEADLESS:
+        options.add_argument('--headless')
     options.add_argument('--no-sandbox')
     options.add_argument('--disable-dev-shm-usage')
     options.add_argument('--window-size=1920,1080')
@@ -156,7 +276,7 @@ def get_session_via_selenium_once():
     try:
         service = Service(CHROMEDRIVER_PATH) if CHROMEDRIVER_PATH else Service(ChromeDriverManager().install())
         driver = webdriver.Chrome(service=service, options=options)
-        login_url = f"http://{DVR_IP}:{DVR_PORT}/"
+        login_url = f"{DVR_BASE_URL}/"
         driver.get(login_url)
         wait = WebDriverWait(driver, 20)
         user_locator = (By.ID, "loginUsername-inputEl")
@@ -216,6 +336,9 @@ def get_device_session_cached(force_refresh=False):
     """Retorna uma sessão válida do dispositivo, usando cache de 10min.
     Se force_refresh=True, força renovação imediata via Selenium."""
     global _device_session_id, _device_session_expiry
+    if not USE_SELENIUM_LOGIN:
+        logging.error("Login Selenium está desativado por configuração.")
+        return None
     now = time.time()
     with _device_session_lock:
         if not force_refresh and _device_session_id and now < _device_session_expiry:
@@ -272,14 +395,14 @@ monitor_thread_started = False
 def check_and_reset_gates_loop():
     while not stop_monitor_event.is_set():
         try:
-            sess = get_session_via_selenium_once()
+            sess = get_device_session_cached()
             if sess:
-                rpc_url = f"http://{DVR_IP}:{DVR_PORT}/RPC2"
+                rpc_url = f"{DVR_BASE_URL}/RPC2"
                 headers = {
                     "Content-Type": "application/json",
                     "User-Agent": "Mozilla/5.0",
-                    "Origin": f"http://{DVR_IP}:{DVR_PORT}",
-                    "Referer": f"http://{DVR_IP}:{DVR_PORT}/",
+                    "Origin": DVR_BASE_URL,
+                    "Referer": f"{DVR_BASE_URL}/",
                     "X-Requested-With": "XMLHttpRequest"
                 }
                 # Tenta obter estado atual
@@ -291,7 +414,7 @@ def check_and_reset_gates_loop():
                 }
                 need_off = False
                 try:
-                    resp = requests.post(rpc_url, json=get_payload, headers=headers, timeout=6, verify=False)
+                    resp = requests.post(rpc_url, json=get_payload, headers=headers, timeout=6, verify=DVR_VERIFY_TLS)
                     if resp.ok:
                         data = resp.json()
                         # Procura por tabela com estados. Estrutura pode variar; tentamos encontrar lista de dicts com 'Mode'
@@ -323,7 +446,7 @@ def check_and_reset_gates_loop():
                         "session": sess
                     }
                     try:
-                        r = requests.post(rpc_url, json=off_payload, headers=headers, timeout=6, verify=False)
+                        r = requests.post(rpc_url, json=off_payload, headers=headers, timeout=6, verify=DVR_VERIFY_TLS)
                         if r.ok:
                             logging.info("Monitor: saídas 1/2 desligadas preventivamente.")
                     except Exception as e:
@@ -397,29 +520,182 @@ class RememberToken(db.Model):
     issued_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     user = db.relationship('User', backref=db.backref('remember_tokens', lazy=True, cascade="all, delete-orphan"))
 
+
+REMEMBER_TOKEN_DAYS = env_int("REMEMBER_TOKEN_DAYS", 30, 1, 90)
+LOGIN_MAX_ATTEMPTS = env_int("LOGIN_MAX_ATTEMPTS", 5, 1, 20)
+LOGIN_WINDOW_SECONDS = env_int("LOGIN_WINDOW_SECONDS", 300, 30, 3600)
+SNAPSHOT_FILENAME_RE = re.compile(r"^gate[12]_\d{8}_\d{6}_cam\d+\.jpg$")
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,80}$")
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+ALLOWED_ROLES = {'admin', 'user'}
+DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(32))
+_login_attempts = {}
+_login_attempts_lock = Lock()
+
+
+def login_attempt_is_limited(key):
+    now = time.monotonic()
+    cutoff = now - LOGIN_WINDOW_SECONDS
+    with _login_attempts_lock:
+        attempts = [timestamp for timestamp in _login_attempts.get(key, []) if timestamp >= cutoff]
+        if attempts:
+            _login_attempts[key] = attempts
+        else:
+            _login_attempts.pop(key, None)
+        return len(attempts) >= LOGIN_MAX_ATTEMPTS
+
+
+def record_login_attempt(key, succeeded):
+    with _login_attempts_lock:
+        if succeeded:
+            _login_attempts.pop(key, None)
+            return
+        attempts = _login_attempts.setdefault(key, [])
+        attempts.append(time.monotonic())
+
+
+def cameras_for_user(user):
+    if user.role == 'admin':
+        return Camera.query.order_by(Camera.channel_number.asc()).all()
+    return sorted(user.cameras, key=lambda camera: camera.channel_number)
+
+
+def authorize_camera(user, channel):
+    camera = Camera.query.filter_by(channel_number=channel).first()
+    if not camera:
+        return None, Response("Câmera não encontrada.", status=404, mimetype='text/plain')
+    if user.role != 'admin' and camera not in user.cameras:
+        return None, Response("Acesso negado à câmera.", status=403, mimetype='text/plain')
+    return camera, None
+
+
+def validate_password(password, required=False):
+    if password in (None, '') and not required:
+        return None
+    if not isinstance(password, str) or not 12 <= len(password) <= 128:
+        return "A senha deve ter entre 12 e 128 caracteres."
+    return None
+
+
+def normalize_optional_text(value, max_length, field_name):
+    if value is None:
+        return None, None
+    if not isinstance(value, str):
+        return None, f"{field_name} deve ser texto."
+    value = value.strip()
+    if len(value) > max_length:
+        return None, f"{field_name} excede o limite de {max_length} caracteres."
+    return value or None, None
+
+
+def validate_contact_data(data):
+    display_name, error = normalize_optional_text(data.get('display_name'), 100, 'Nome de exibição')
+    if error:
+        return None, error
+    email1, error = normalize_optional_text(data.get('email1'), 120, 'Email principal')
+    if error:
+        return None, error
+    email2, error = normalize_optional_text(data.get('email2'), 120, 'Email secundário')
+    if error:
+        return None, error
+    for email in (email1, email2):
+        if email and not EMAIL_RE.fullmatch(email):
+            return None, "Formato de email inválido."
+
+    phone_numbers = data.get('phone_numbers', [])
+    if not isinstance(phone_numbers, list) or len(phone_numbers) > 10:
+        return None, "Forneça no máximo 10 números de telefone."
+    clean_phones = []
+    for number in phone_numbers:
+        if not isinstance(number, str):
+            return None, "Número de telefone inválido."
+        number = number.strip()
+        if number:
+            if len(number) > 30:
+                return None, "Número de telefone excede 30 caracteres."
+            clean_phones.append(number)
+
+    return {
+        'display_name': display_name,
+        'email1': email1,
+        'email2': email2,
+        'phone_numbers': clean_phones,
+    }, None
+
 # --- Decorador de Autenticação ---
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if 'user_id' not in session:
+        user_id = session.get('user_id')
+        if not user_id:
             return Response("Acesso não autorizado. Por favor, faça o login.", status=401, mimetype='text/plain')
+        user = db.session.get(User, user_id)
+        if not user:
+            session.clear()
+            return Response("Sessão inválida. Faça o login novamente.", status=401, mimetype='text/plain')
+        g.current_user = user
+        session['username'] = user.username
+        session['role'] = user.role
         return f(*args, **kwargs)
     return decorated_function
 
 def admin_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if 'user_id' not in session or session.get('role') != 'admin':
+        user = getattr(g, 'current_user', None)
+        if not user:
+            user_id = session.get('user_id')
+            user = db.session.get(User, user_id) if user_id else None
+        if not user or user.role != 'admin':
             return Response("Acesso restrito a administradores.", status=403, mimetype='text/plain')
-        # Se o login_required já foi usado, não precisamos verificar o user_id novamente.
+        g.current_user = user
         return f(*args, **kwargs)
+    return decorated_function
+
+
+_gate_operation_lock = Lock()
+_last_gate_operation_at = 0.0
+GATE_COOLDOWN_SECONDS = env_int("GATE_COOLDOWN_SECONDS", 10, 1, 300)
+
+
+def single_gate_operation(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        global _last_gate_operation_at
+        if kwargs.get("channel") not in (1, 2):
+            return f(*args, **kwargs)
+        if not _gate_operation_lock.acquire(blocking=False):
+            return Response(
+                "Já existe um acionamento de portão em andamento.",
+                status=409,
+                mimetype='text/plain',
+            )
+        remaining = GATE_COOLDOWN_SECONDS - (time.monotonic() - _last_gate_operation_at)
+        if remaining > 0:
+            _gate_operation_lock.release()
+            retry_after = max(1, int(remaining) + 1)
+            return Response(
+                "Aguarde antes de realizar um novo acionamento.",
+                status=429,
+                headers={"Retry-After": str(retry_after)},
+                mimetype='text/plain',
+            )
+        try:
+            return f(*args, **kwargs)
+        finally:
+            _last_gate_operation_at = time.monotonic()
+            _gate_operation_lock.release()
     return decorated_function
 
 # --- Funções de Logging ---
 def log_event(user_id, event_type, description):
     """Grava um evento no banco de dados."""
     try:
-        new_log = EventLog(user_id=user_id, event_type=event_type, description=description)
+        new_log = EventLog(
+            user_id=user_id,
+            event_type=str(event_type)[:50],
+            description=str(description)[:200],
+        )
         db.session.add(new_log)
         db.session.commit()
     except Exception as e:
@@ -440,9 +716,14 @@ def autologin_from_remember_cookie():
         rec = RememberToken.query.filter_by(token_hash=token_hash).first()
         if not rec:
             return
-        user = User.query.get(rec.user_id)
+        if rec.issued_at < datetime.utcnow() - timedelta(days=REMEMBER_TOKEN_DAYS):
+            db.session.delete(rec)
+            db.session.commit()
+            return
+        user = db.session.get(User, rec.user_id)
         if not user:
             return
+        session.clear()
         session.permanent = True
         session['user_id'] = user.id
         session['username'] = user.username
@@ -484,11 +765,11 @@ def clear_remember_tokens(user_id: int):
 
 
 def set_remember_cookie(resp, token: str):
-    max_age = 365 * 24 * 60 * 60
+    max_age = REMEMBER_TOKEN_DAYS * 24 * 60 * 60
     resp.set_cookie(
         'remember_token', token,
         max_age=max_age,
-        secure=True,
+        secure=app.config['SESSION_COOKIE_SECURE'],
         httponly=True,
         samesite='Lax',
         path='/'
@@ -497,8 +778,39 @@ def set_remember_cookie(resp, token: str):
 
 
 def clear_remember_cookie(resp):
-    resp.delete_cookie('remember_token', path='/')
+    resp.delete_cookie(
+        'remember_token',
+        path='/',
+        secure=app.config['SESSION_COOKIE_SECURE'],
+        httponly=True,
+        samesite='Lax',
+    )
     return resp
+
+
+@app.before_request
+def enforce_csrf_for_state_changes():
+    if request.method not in {'POST', 'PUT', 'PATCH', 'DELETE'}:
+        return None
+
+    if request.headers.get('Sec-Fetch-Site', '').lower() == 'cross-site':
+        return Response("Requisição cross-site bloqueada.", status=403, mimetype='text/plain')
+
+    # O login ainda não possui token de sessão; o header customizado impede envio
+    # por formulários cross-site e força preflight quando houver CORS.
+    if request.endpoint == 'login':
+        if request.headers.get('X-Requested-With') != 'XMLHttpRequest':
+            return Response("Requisição de login inválida.", status=403, mimetype='text/plain')
+        return None
+
+    if 'user_id' not in session:
+        return None
+
+    csrf_header = request.headers.get('X-CSRF-Token', '')
+    expected = session.get('csrf_token', '')
+    if not csrf_header or not expected or not secrets.compare_digest(csrf_header, expected):
+        return Response("Falha de verificação CSRF.", status=403, mimetype='text/plain')
+    return None
 
 # --- Rota para servir o Frontend ---
 @app.route('/')
@@ -543,22 +855,22 @@ def profile_page():
 
 # --- Rotas de Autenticação e API ---
 
-# Define o tempo de vida da sessão permanente (por exemplo, 31 dias)
-app.permanent_session_lifetime = timedelta(days=365)
-
 # Rota para buscar o snapshot de uma câmera específica
 @app.route('/camera/<int:channel>')
 @login_required
 def get_camera_snapshot(channel):
     """ Busca um snapshot da câmera através do DVR. """
-    snapshot_url = f"http://{DVR_IP}:{DVR_PORT}/cgi-bin/snapshot.cgi?channel={channel}"
+    _, error_response = authorize_camera(g.current_user, channel)
+    if error_response:
+        return error_response
+    snapshot_url = f"{DVR_BASE_URL}/cgi-bin/snapshot.cgi?channel={channel}"
     try:
         resp = requests.get(
             snapshot_url,
             auth=HTTPDigestAuth(DVR_USER, DVR_PASS),
             stream=True,
             timeout=5,
-            verify=False
+            verify=DVR_VERIFY_TLS
         )
         resp.raise_for_status()
         return Response(
@@ -581,17 +893,17 @@ def stream_camera(channel):
     Tenta transmitir MJPEG diretamente do DVR. Se não estiver disponível,
     faz fallback para um stream MJPEG gerado a partir de snapshots contínuos.
     """
-    # Todos os utilizadores autenticados podem acessar todas as câmeras
-    if not session.get('user_id'):
-        return Response("Acesso não autorizado.", status=401, mimetype='text/plain')
+    _, error_response = authorize_camera(g.current_user, channel)
+    if error_response:
+        return error_response
 
     # 1) Tenta proxy de MJPEG nativo do DVR (Dahua/Intelbras costuma expor este endpoint)
     if PREFER_DVR_MJPEG:
         # Tente primeiro o subtype=1 (substream), que já confirmamos responder 200
         candidates = [
-            f"http://{DVR_IP}:{DVR_PORT}/cgi-bin/mjpg/video.cgi?channel={channel}&subtype=1",
-            f"http://{DVR_IP}:{DVR_PORT}/cgi-bin/mjpg/video.cgi?channel={channel}&subtype=0",
-            f"http://{DVR_IP}:{DVR_PORT}/cgi-bin/mjpg/video.cgi?channel={channel}",
+            f"{DVR_BASE_URL}/cgi-bin/mjpg/video.cgi?channel={channel}&subtype=1",
+            f"{DVR_BASE_URL}/cgi-bin/mjpg/video.cgi?channel={channel}&subtype=0",
+            f"{DVR_BASE_URL}/cgi-bin/mjpg/video.cgi?channel={channel}",
         ]
         auth = HTTPDigestAuth(DVR_USER, DVR_PASS)
         for url in candidates:
@@ -599,7 +911,7 @@ def stream_camera(channel):
                 if STREAM_DEBUG:
                     print(f"[STREAM] Trying MJPEG upstream: {url}")
                 headers = { 'User-Agent': 'Mozilla/5.0', 'Accept': '*/*', 'Connection': 'keep-alive' }
-                upstream = requests.get(url, auth=auth, headers=headers, stream=True, timeout=10, verify=False)
+                upstream = requests.get(url, auth=auth, headers=headers, stream=True, timeout=10, verify=DVR_VERIFY_TLS)
                 upstream.raise_for_status()
                 ctype = upstream.headers.get('Content-Type', '')
                 # Aceita se indicar multipart/x-mixed-replace (mjpeg)
@@ -662,7 +974,10 @@ SNAPSHOT_DIR.mkdir(exist_ok=True)
 
 @app.route('/snapshots/<path:filename>')
 @login_required
+@admin_required
 def serve_snapshot(filename):
+    if not SNAPSHOT_FILENAME_RE.fullmatch(filename):
+        return Response("Snapshot não encontrado.", status=404, mimetype='text/plain')
     return send_from_directory(SNAPSHOT_DIR, filename, as_attachment=False)
 
 # Página rápida para acionar portão via atalho PWA/home screen
@@ -679,27 +994,23 @@ def quick_gate(channel):
 # Rota para acionar a saída de alarme (portão)
 @app.route('/gate/<int:channel>', methods=['POST'])
 @login_required
+@single_gate_operation
 def open_gate(channel):
     """
     Envia o comando para acionar uma porta na Multi Box (ExAlarmOut)
     usando a API JSON-RPC, conforme descoberto na análise do ficheiro HAR.
     """
-    # Verificação básica de CSRF via header
-    csrf_header = request.headers.get('X-CSRF-Token', '')
-    if not csrf_header or csrf_header != session.get('csrf_token'):
-        return Response("Falha de verificacao CSRF.", status=403, mimetype='text/plain')
-
     user_id = session.get('user_id')
-    user = User.query.get(user_id)
+    user = getattr(g, 'current_user', None) or db.session.get(User, user_id)
     # Todos os utilizadores autenticados podem acionar portões disponíveis
 
-    rpc_url = f"http://{DVR_IP}:{DVR_PORT}/RPC2"
+    rpc_url = f"{DVR_BASE_URL}/RPC2"
 
     # Somente portões 1 e 2 são suportados e ambos usam o mesmo pulso (2 saídas ligadas simultaneamente)
     if channel not in (1, 2):
         return Response(f"Portão {channel} não disponível.", status=404, mimetype='text/plain')
 
-    # Comportamento padrão: ligar duas saídas simultaneamente por 2s, depois desligar
+    # Comportamento padrão: ligar duas saídas simultaneamente por 5s, depois desligar
     on_table = [{"Mode": 1}, {"Mode": 1}]
     off_table = [{"Mode": 0}, {"Mode": 0}]
 
@@ -729,8 +1040,8 @@ def open_gate(channel):
         headers = {
             "Content-Type": "application/json",
             "User-Agent": "Mozilla/5.0",
-            "Origin": f"http://{DVR_IP}:{DVR_PORT}",
-            "Referer": f"http://{DVR_IP}:{DVR_PORT}/",
+            "Origin": DVR_BASE_URL,
+            "Referer": f"{DVR_BASE_URL}/",
             "X-Requested-With": "XMLHttpRequest"
         }
 
@@ -743,7 +1054,7 @@ def open_gate(channel):
                 "session": sess_id
             }
             try:
-                r = requests.post(rpc_url, json=get_payload, headers=headers, timeout=6, verify=False)
+                r = requests.post(rpc_url, json=get_payload, headers=headers, timeout=6, verify=DVR_VERIFY_TLS)
                 if not r.ok:
                     return None
                 data = r.json()
@@ -761,59 +1072,72 @@ def open_gate(channel):
             return None
 
         def _pulse_with_session(sess_id: str):
-            # Envia ON, verifica estado, aguarda 2s e envia OFF. Retorna True se 'ativado' detectado.
+            # Envia ON, verifica estado e sempre tenta OFF em um bloco finally.
             local_on_payload = dict(on_payload)
             local_on_payload['session'] = sess_id
             local_off_payload = dict(off_payload)
             local_off_payload['session'] = sess_id
 
-            print(f"Utilizador '{user.username}' acionando ON (sessão cacheada={sess_id==session_id}) para a Multi Box (ExAlarmOut) canal {channel}...")
-            on_resp = requests.post(rpc_url, json=local_on_payload, headers=headers, timeout=8, verify=False)
-            on_resp.raise_for_status()
-            print(f"Resposta da Multi Box (ON): {on_resp.status_code} - {on_resp.text.strip()}")
+            on_attempted = False
+            try:
+                logging.info(
+                    "Utilizador %s acionando portão %s.", user.username, channel
+                )
+                on_attempted = True
+                on_resp = requests.post(
+                    rpc_url,
+                    json=local_on_payload,
+                    headers=headers,
+                    timeout=8,
+                    verify=DVR_VERIFY_TLS,
+                )
+                on_resp.raise_for_status()
 
-            # Pequena espera para o firmware refletir estado
-            time.sleep(0.2)
-            modes = _get_exalarmout_modes(sess_id)
-            activated = False
-            if isinstance(modes, list):
-                activated = any((m == 1) for m in modes[:2])
-
-            # Mantém o pulso por 5 segundos
-            print("Aguardando 5 segundos...")
-            time.sleep(5)
-
-            print(f"Utilizador '{user.username}' acionando OFF para a Multi Box (ExAlarmOut) canal {channel}...")
-            off_resp = requests.post(rpc_url, json=local_off_payload, headers=headers, timeout=8, verify=False)
-            off_resp.raise_for_status()
-            print(f"Resposta da Multi Box (OFF): {off_resp.status_code} - {off_resp.text.strip()}")
-
-            return activated, modes
+                time.sleep(0.2)
+                modes = _get_exalarmout_modes(sess_id)
+                activated = isinstance(modes, list) and any(m == 1 for m in modes[:2])
+                time.sleep(5)
+                return activated, modes
+            finally:
+                if on_attempted:
+                    off_resp = requests.post(
+                        rpc_url,
+                        json=local_off_payload,
+                        headers=headers,
+                        timeout=8,
+                        verify=DVR_VERIFY_TLS,
+                    )
+                    off_resp.raise_for_status()
+                    logging.info("Comando OFF confirmado para o portão %s.", channel)
 
         # 2) Tenta com a sessão em cache
         activated, modes = _pulse_with_session(session_id)
 
-        # 3) Se não conseguirmos ler ou estado diferente de 'ativado', executa coleta manual (força refresh) e tenta novamente
+        # Não repete automaticamente um comando físico quando o estado não é confirmado.
         if not activated:
-            print("Estado não confirmado como 'ativado' ou leitura falhou. Forçando coleta manual de sessão (Selenium) e tentando novamente...")
-            fresh_session = get_device_session_cached(force_refresh=True)
-            if not fresh_session:
-                return Response("Falha ao obter sessão do dispositivo (coleta manual).", status=502, mimetype='text/plain')
-            activated2, modes2 = _pulse_with_session(fresh_session)
-            if not activated2:
-                return Response("Falha ao ativar saída após coleta manual de sessão.", status=502, mimetype='text/plain')
+            invalidate_device_session()
+            log_event(
+                user_id,
+                'GATE_UNCONFIRMED',
+                f"Portão {channel}: pulso enviado, mas estado de ativação não confirmado.",
+            )
+            return Response(
+                "Pulso enviado e desligamento solicitado, mas o estado de ativação não foi confirmado.",
+                status=502,
+                mimetype='text/plain',
+            )
 
         # Captura snapshots das 4 primeiras câmeras e grava o evento com paths
         snapshot_paths = []
         try:
             cams = Camera.query.order_by(Camera.channel_number.asc()).limit(4).all()
             for cam in cams:
-                snap_url = f"http://{DVR_IP}:{DVR_PORT}/cgi-bin/snapshot.cgi?channel={cam.channel_number}"
+                snap_url = f"{DVR_BASE_URL}/cgi-bin/snapshot.cgi?channel={cam.channel_number}"
                 r = requests.get(
                     snap_url,
                     auth=HTTPDigestAuth(DVR_USER, DVR_PASS),
                     timeout=6,
-                    verify=False
+                    verify=DVR_VERIFY_TLS
                 )
                 if r.ok and r.content:
                     ts = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -831,17 +1155,20 @@ def open_gate(channel):
             desc += f" [SNAPSHOTS]: {','.join(snapshot_paths)}"
         log_event(user_id, 'GATE_OPEN', desc)
 
-        print("Comando de portão enviado com sucesso.")
+        logging.info("Comando do portão %s concluído com sucesso.", channel)
         # Retorna uma pequena imagem transparente para que o evento 'onload' do JS (fetch) funcione
         return Response(
             (b'GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;'), 
             mimetype='image/gif'
         )
 
-    except requests.exceptions.RequestException as e:
-        error_message = f"Erro ao acionar a saída de alarme {channel}: {e}"
-        print(error_message)
-        return Response(error_message, status=500, mimetype='text/plain')
+    except requests.exceptions.RequestException:
+        logging.exception("Erro ao acionar ou desligar a saída do portão %s.", channel)
+        return Response(
+            "Falha de comunicação ao acionar o portão.",
+            status=502,
+            mimetype='text/plain',
+        )
 
 # Endpoint administrativo para renovar a sessão do dispositivo manualmente
 @app.route('/api/admin/refresh-device-session', methods=['POST'])
@@ -857,56 +1184,83 @@ def refresh_device_session():
 
 @app.route('/api/login', methods=['POST'])
 def login():
-    data = request.get_json()
-    username = data.get('username')
-    password = data.get('password')
-    remember_me = data.get('remember_me', False) # Pega o valor do checkbox
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return Response("Dados inválidos.", status=400, mimetype='text/plain')
+
+    username = str(data.get('username', '')).strip()
+    password = data.get('password', '')
+    remember_me = data.get('remember_me') is True
+
+    if not username or not isinstance(password, str) or len(username) > 80 or len(password) > 256:
+        return Response("Nome de utilizador ou senha inválidos.", status=401, mimetype='text/plain')
+
+    login_key = f"{request.remote_addr or 'unknown'}:{username.casefold()}"
+    if login_attempt_is_limited(login_key):
+        return Response(
+            "Muitas tentativas de login. Aguarde antes de tentar novamente.",
+            status=429,
+            headers={"Retry-After": str(LOGIN_WINDOW_SECONDS)},
+            mimetype='text/plain',
+        )
 
     user = User.query.filter_by(username=username).first()
+    password_valid = (
+        user.check_password(password)
+        if user
+        else check_password_hash(DUMMY_PASSWORD_HASH, password)
+    )
 
-    if user and user.check_password(password):
-        session.permanent = remember_me # Define a sessão como permanente se "Lembrar Senha" estiver ativo
+    if user and password_valid:
+        record_login_attempt(login_key, succeeded=True)
+        # Limpa qualquer sessão anterior para reduzir risco de fixação.
+        session.clear()
+        session.permanent = remember_me
         session['user_id'] = user.id
         session['username'] = user.username
         session['role'] = user.role
-        # Garantir sessão permanente por 1 ano
-        session.permanent = True
-        # Gera um token CSRF para proteger requisições que alteram estado
         session['csrf_token'] = secrets.token_urlsafe(32)
         log_event(user.id, 'LOGIN', f"Utilizador {username} logado com sucesso.")
         resp = jsonify({"message": "Login bem-sucedido!"})
-        try:
-            token = issue_remember_token(user)
-            set_remember_cookie(resp, token)
-        except Exception as e:
-            logging.error(f"Falha ao definir remember_token: {e}")
+        if remember_me:
+            try:
+                token = issue_remember_token(user)
+                set_remember_cookie(resp, token)
+            except Exception as e:
+                logging.error(f"Falha ao definir remember_token: {e}")
+        else:
+            clear_remember_tokens(user.id)
+            clear_remember_cookie(resp)
         return resp
     
+    record_login_attempt(login_key, succeeded=False)
     return Response("Nome de utilizador ou senha inválidos.", status=401, mimetype='text/plain')
 
 @app.route('/api/logout', methods=['POST'])
 @login_required
 def logout():
-    log_event(session['user_id'], 'LOGOUT', f"Utilizador {session['username']} deslogado.")
+    user_id = session['user_id']
+    username = session['username']
+    log_event(user_id, 'LOGOUT', f"Utilizador {username} deslogado.")
+    clear_remember_tokens(user_id)
     session.clear()
-    return jsonify({"message": "Logout bem-sucedido!"})
+    resp = jsonify({"message": "Logout bem-sucedido!"})
+    clear_remember_cookie(resp)
+    return resp
 
 @app.route('/api/session-data')
 @login_required
 def get_session_data():
-    user = User.query.get(session['user_id'])
-    
-    # Todos os utilizadores têm acesso a todas as câmeras
-    cameras = Camera.query.all()
+    user = g.current_user
+    cameras = cameras_for_user(user)
 
     # Prepara os dados para o frontend
     cameras_data = [{"id": cam.channel_number, "name": cam.name} for cam in cameras]
     # Expor apenas portões 1 e 2
-    gates_data = [{
-        "id": cam.channel_number,
-        "name": f"Portão {cam.channel_number}",
-        "color": "blue" if cam.channel_number % 2 != 0 else "green"
-    } for cam in cameras if cam.channel_number in (1, 2)]
+    gates_data = [
+        {"id": 1, "name": "Portão 1", "color": "blue"},
+        {"id": 2, "name": "Portão 2", "color": "green"},
+    ]
 
     is_admin = user.role == 'admin'
 
@@ -931,38 +1285,43 @@ def get_session_data():
 @admin_required
 def create_user():
     """Cria um novo utilizador."""
-    data = request.get_json()
-    if not data:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
         return Response("Dados inválidos.", status=400, mimetype='text/plain')
 
-    username = data.get('username')
+    username = str(data.get('username', '')).strip()
     password = data.get('password')
+    role = str(data.get('role', 'user')).strip().lower()
 
-    if not username or not password:
-        return Response("Nome de utilizador e senha são obrigatórios.", status=400, mimetype='text/plain')
+    if not USERNAME_RE.fullmatch(username):
+        return Response(
+            "O usuário deve ter de 3 a 80 caracteres: letras, números, ponto, hífen ou sublinhado.",
+            status=400,
+            mimetype='text/plain',
+        )
+    password_error = validate_password(password, required=True)
+    if password_error:
+        return Response(password_error, status=400, mimetype='text/plain')
+    if role not in ALLOWED_ROLES:
+        return Response("Função de utilizador inválida.", status=400, mimetype='text/plain')
+    contact_data, contact_error = validate_contact_data(data)
+    if contact_error:
+        return Response(contact_error, status=400, mimetype='text/plain')
 
     if User.query.filter_by(username=username).first():
-        return Response(f"O nome de utilizador '{username}' já está em uso.", status=409, mimetype='text/plain')
+        return Response("O nome de utilizador já está em uso.", status=409, mimetype='text/plain')
 
     new_user = User(
         username=username,
-        display_name=data.get('display_name'),
-        email1=data.get('email1'),
-        email2=data.get('email2'),
-        # A role pode ser definida na criação, ou ter um padrão. Vamos manter o padrão 'user'.
-        role=data.get('role', 'user') 
+        display_name=contact_data['display_name'],
+        email1=contact_data['email1'],
+        email2=contact_data['email2'],
+        role=role,
     )
     new_user.set_password(password)
-    
-    # Adiciona telefones se fornecidos
-    phone_numbers = data.get('phone_numbers', [])
-    if len(phone_numbers) > 10:
-        return Response("Não é permitido mais de 10 números de telefone.", status=400, mimetype='text/plain')
-    
-    for number_str in phone_numbers:
-        if number_str and number_str.strip():
-            new_phone = PhoneNumber(number=number_str.strip(), user=new_user)
-            db.session.add(new_phone)
+
+    for number_str in contact_data['phone_numbers']:
+        db.session.add(PhoneNumber(number=number_str, user=new_user))
 
     db.session.add(new_user)
     db.session.commit()
@@ -1039,48 +1398,48 @@ def update_user(user_id):
         return Response("Acesso negado. Não tem permissão para editar este utilizador.", status=403, mimetype='text/plain')
 
     user_to_update = User.query.get_or_404(user_id)
-    data = request.get_json()
+    data = request.get_json(silent=True)
 
-    if not data:
+    if not isinstance(data, dict):
         return Response("Dados inválidos.", status=400, mimetype='text/plain')
 
     new_username = data.get('username')
-    new_display_name = data.get('display_name')
     new_password = data.get('password')
-    new_email1 = data.get('email1')
-    new_email2 = data.get('email2')
-    new_phone_numbers = data.get('phone_numbers', [])
+    contact_data, contact_error = validate_contact_data(data)
+    if contact_error:
+        return Response(contact_error, status=400, mimetype='text/plain')
 
     # Validação do nome de utilizador
     if not is_admin and 'username' in data and data['username'] != user_to_update.username:
         return Response("Não pode alterar o seu nome de login.", status=403, mimetype='text/plain')
 
+    if new_username is not None:
+        if not isinstance(new_username, str):
+            return Response("Nome de utilizador inválido.", status=400, mimetype='text/plain')
+        new_username = new_username.strip()
     if new_username and new_username != user_to_update.username:
+        if not USERNAME_RE.fullmatch(new_username):
+            return Response("Nome de utilizador inválido.", status=400, mimetype='text/plain')
         # Verifica se o novo nome de utilizador já existe
         if User.query.filter_by(username=new_username).first():
-            return Response(f"O nome de utilizador '{new_username}' já está em uso.", status=409, mimetype='text/plain')
+            return Response("O nome de utilizador já está em uso.", status=409, mimetype='text/plain')
         user_to_update.username = new_username
 
-    # Atualiza o nome de exibição (permite string vazia para remover)
-    user_to_update.display_name = new_display_name
-    user_to_update.email1 = new_email1
-    user_to_update.email2 = new_email2
+    user_to_update.display_name = contact_data['display_name']
+    user_to_update.email1 = contact_data['email1']
+    user_to_update.email2 = contact_data['email2']
 
     # Atualiza a senha se uma nova for fornecida e não for vazia
     if new_password:
+        password_error = validate_password(new_password)
+        if password_error:
+            return Response(password_error, status=400, mimetype='text/plain')
         user_to_update.set_password(new_password)
+        RememberToken.query.filter_by(user_id=user_to_update.id).delete()
 
-    # Validação e atualização dos números de telefone
-    if len(new_phone_numbers) > 10:
-        return Response("Não é permitido mais de 10 números de telefone.", status=400, mimetype='text/plain')
-
-    # A forma mais simples de sincronizar é apagar os antigos e adicionar os novos.
-    # Limpa os números de telefone existentes e adiciona os novos.
     user_to_update.phone_numbers.clear() # Isso apaga os números existentes devido ao cascade="all, delete-orphan"
-    for number_str in new_phone_numbers:
-        if number_str and number_str.strip(): # Ignora strings vazias ou só com espaços
-            new_phone = PhoneNumber(number=number_str.strip(), user=user_to_update)
-            user_to_update.phone_numbers.append(new_phone) # Adiciona à coleção
+    for number_str in contact_data['phone_numbers']:
+        user_to_update.phone_numbers.append(PhoneNumber(number=number_str, user=user_to_update))
 
     db.session.commit()
     log_event(session['user_id'], 'USER_UPDATE', f"Utilizador '{user_to_update.username}' (ID: {user_to_update.id}) atualizado pelo admin {session['username']}.")

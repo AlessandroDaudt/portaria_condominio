@@ -1,6 +1,7 @@
 import time
 import requests
 import logging
+from threading import Lock
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
@@ -18,14 +19,17 @@ class GateController:
     """
     SESSION_DURATION_SECONDS = 10 * 60  # Cache session for 10 minutes
 
-    def __init__(self, ip_address, username, password):
-        self.ip_address = ip_address
+    def __init__(self, base_url, username, password, verify_tls=True, cooldown_seconds=10):
         self.username = username
         self.password = password
-        self.base_url = f"http://{self.ip_address}"
+        self.base_url = base_url.rstrip("/")
+        self.verify_tls = verify_tls
+        self.cooldown_seconds = max(1, int(cooldown_seconds))
         self.rpc_url = f"{self.base_url}/RPC2"
         self._session_id = None
         self._session_expiry = 0
+        self._operation_lock = Lock()
+        self._last_operation_at = 0.0
 
     def _authenticate_selenium(self):
         """
@@ -64,7 +68,7 @@ class GateController:
                 
                 if session_cookie:
                     session_id = session_cookie['value']
-                    logging.info(f"Authentication successful. New Session ID obtained.")
+                    logging.info("Authentication successful. New session obtained.")
                 else:
                     logging.error("Failed to find 'WebClientSessionID' cookie after login.")
                     driver.save_screenshot("error_authentication.png")
@@ -96,6 +100,21 @@ class GateController:
         
         :param num_outputs: The number of outputs to control (e.g., 2 for vehicle, 1 for pedestrian).
         """
+        if not self._operation_lock.acquire(blocking=False):
+            return False, "Another gate operation is already in progress."
+
+        remaining = self.cooldown_seconds - (time.monotonic() - self._last_operation_at)
+        if remaining > 0:
+            self._operation_lock.release()
+            return False, "Wait before starting another gate operation."
+
+        try:
+            return self._send_pulse_command_locked(num_outputs)
+        finally:
+            self._last_operation_at = time.monotonic()
+            self._operation_lock.release()
+
+    def _send_pulse_command_locked(self, num_outputs):
         session_id = self._get_session_id()
         if not session_id:
             logging.error("Operation cancelled: No valid session ID.")
@@ -126,26 +145,49 @@ class GateController:
             "session": session_id
         }
 
+        activation_attempted = False
+        operation_error = None
         try:
             logging.info(f"Sending ACTIVATE command for {num_outputs} output(s)...")
-            response_activate = requests.post(self.rpc_url, headers=headers, json=activate_payload, timeout=10)
+            activation_attempted = True
+            response_activate = requests.post(
+                self.rpc_url,
+                headers=headers,
+                json=activate_payload,
+                timeout=10,
+                verify=self.verify_tls,
+            )
             response_activate.raise_for_status()
-            logging.info(f"Activate response: {response_activate.json()}")
+            logging.info("Activate command accepted by the device.")
 
             time.sleep(2) # Pulse duration
-
-            logging.info(f"Sending DEACTIVATE command for {num_outputs} output(s)...")
-            response_deactivate = requests.post(self.rpc_url, headers=headers, json=deactivate_payload, timeout=10)
-            response_deactivate.raise_for_status()
-            logging.info(f"Deactivate response: {response_deactivate.json()}")
-            
-            return True, "Gate command sent successfully."
-
         except requests.exceptions.RequestException as e:
             logging.error(f"Failed to communicate with the device: {e}")
-            if e.response and e.response.status_code in [401, 403]:
+            if e.response is not None and e.response.status_code in [401, 403]:
                  self._session_id = None # Force re-authentication on next request
-            return False, f"Communication Error: {e}"
+            operation_error = "Communication error while activating the gate."
+        finally:
+            if activation_attempted:
+                try:
+                    logging.info(f"Sending DEACTIVATE command for {num_outputs} output(s)...")
+                    response_deactivate = requests.post(
+                        self.rpc_url,
+                        headers=headers,
+                        json=deactivate_payload,
+                        timeout=10,
+                        verify=self.verify_tls,
+                    )
+                    response_deactivate.raise_for_status()
+                    logging.info("Deactivate command accepted by the device.")
+                except requests.exceptions.RequestException as e:
+                    logging.error("Failed to deactivate the gate output: %s", e)
+                    if e.response is not None and e.response.status_code in [401, 403]:
+                        self._session_id = None
+                    operation_error = "Communication error while deactivating the gate."
+
+        if operation_error:
+            return False, operation_error
+        return True, "Gate command sent successfully."
 
     def open_vehicle_gate(self):
         """Opens the vehicle gate, which controls 2 outputs."""

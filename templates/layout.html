@@ -82,8 +82,19 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ CSP_NONCE }}">
     let currentUserData = null;
+
+    function csrfHeaders(extra = {}) {
+        const token = currentUserData?.csrf_token || CSRF_TOKEN;
+        return { ...extra, 'X-CSRF-Token': token };
+    }
+
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, character => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[character]);
+    }
 
     // Elementos do Modal de Edição/Criação (movidos para layout.html)
     const userFormModal = document.getElementById('user-form-modal');
@@ -119,7 +130,6 @@
             menuHtml += `<a href="/profile" class="text-gray-300 hover:bg-gray-600 hover:text-white block px-4 py-2 text-sm" role="menuitem">Editar Meu Perfil</a>`;
         }
         menuItemsContainer.innerHTML = menuHtml;
-        console.log("DEBUG: Conteúdo do menu após innerHTML:", menuItemsContainer.innerHTML);
 
         document.getElementById('admin-menu-btn').addEventListener('click', () => {
             document.getElementById('admin-menu-dropdown').classList.toggle('hidden');
@@ -147,7 +157,11 @@
         }
 
         document.getElementById('logout-btn').addEventListener('click', async () => {
-            await fetch(`${PROXY_URL}/api/logout`, { method: 'POST', credentials: 'include' });
+            await fetch(`${PROXY_URL}/api/logout`, {
+                method: 'POST',
+                credentials: 'include',
+                headers: csrfHeaders()
+            });
             window.location.href = '/login';
         });
 
@@ -162,7 +176,7 @@
             const div = document.createElement('div');
             div.className = 'flex items-center space-x-2';
             div.innerHTML = `
-                <input type="tel" value="${number}" class="block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-cyan-500 focus:border-cyan-500 phone-input" placeholder="(XX) XXXXX-XXXX">
+                <input type="tel" value="${escapeHtml(number)}" class="block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-cyan-500 focus:border-cyan-500 phone-input" placeholder="(XX) XXXXX-XXXX">
                 <button type="button" class="remove-phone-btn text-red-500 hover:text-red-400 p-1 rounded-full text-xl font-bold flex items-center justify-center h-6 w-6">&times;</button>
             `;
             container.appendChild(div);
@@ -256,6 +270,7 @@
         try {
             const response = await fetch(`${PROXY_URL}/api/admin/users/${userId}`, {
                 method: 'DELETE',
+                headers: csrfHeaders(),
                 credentials: 'include'
             });
             if (response.ok) {
@@ -305,7 +320,12 @@
         const url = isCreating ? `${PROXY_URL}/api/admin/users` : `${PROXY_URL}/api/admin/users/${userId}`;
 
         try {
-            const response = await fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), credentials: 'include' });
+            const response = await fetch(url, {
+                method: method,
+                headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify(payload),
+                credentials: 'include'
+            });
             if (response.ok) {
                 closeUserFormModal();
                 displayMessage(`Utilizador ${isCreating ? 'criado' : 'atualizado'} com sucesso!`, 'success');

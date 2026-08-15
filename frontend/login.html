@@ -13,14 +13,6 @@
     .login-card .actions { margin-top: 16px; display: flex; align-items: center; justify-content: space-between; }
   </style>
   <script src="/script.js"></script>
-  <script>
-    document.addEventListener('DOMContentLoaded', () => {
-      const form = document.getElementById('login-form');
-      form.addEventListener('submit', window._loginFormHandler);
-      // Se já estiver logado, redireciona para a raiz
-      fetch('/api/session-data', { credentials: 'include' }).then(r => { if (r.ok) location.href = '/'; }).catch(()=>{});
-    });
-  </script>
   </head>
 <body>
   <header>

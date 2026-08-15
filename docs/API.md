@@ -1,137 +1,150 @@
 # API e rotas
 
-As rotas abaixo são implementadas em `proxy.py`. Salvo indicação contrária, `login_required` significa que a sessão Flask precisa conter `user_id`; `admin_required` também exige `role == "admin"`.
+As rotas são implementadas em `proxy.py`. Respostas de erro são texto simples, salvo quando indicado.
 
-## Páginas e infraestrutura
+## Páginas
 
-| Método | Rota | Acesso | Finalidade |
-|---|---|---|---|
-| `GET` | `/` | público | Redireciona para `/dashboard` ou `/login` |
-| `GET` | `/login` | público | Página de login |
-| `GET` | `/dashboard` | autenticado | Dashboard de câmeras e portões |
-| `GET` | `/users` | admin | Administração de usuários |
-| `GET` | `/logs` | admin | Logs de eventos |
-| `GET` | `/profile` | autenticado | Perfil do usuário |
-| `GET` | `/health` | público | Retorna `{"status":"ok"}` |
-| `GET` | `/camera/<channel>` | autenticado | Faz proxy de um snapshot JPEG |
-| `GET` | `/camera/<channel>/stream` | autenticado | MJPEG do DVR ou fallback por snapshots |
-| `GET` | `/snapshots/<filename>` | autenticado | Entrega snapshot arquivado |
-| `GET` | `/quick/gate/<channel>` | autenticado | Página de acionamento rápido; somente 1 e 2 |
+| Método | Rota | Acesso |
+|---|---|---|
+| `GET` | `/` | redireciona para login ou dashboard |
+| `GET` | `/login` | público |
+| `GET` | `/dashboard` | autenticado |
+| `GET` | `/users` | administrador |
+| `GET` | `/logs` | administrador |
+| `GET` | `/profile` | autenticado |
+| `GET` | `/quick/gate/<channel>` | autenticado; canais 1 e 2 |
+| `GET` | `/health` | público |
 
-## Autenticação e sessão
+## Regras comuns
+
+- Cookies de sessão são enviados com `credentials: include`.
+- `POST`, `PUT`, `PATCH` e `DELETE` autenticados exigem `X-CSRF-Token`.
+- O token CSRF vem de `GET /api/session-data`.
+- Requests marcados pelo navegador como cross-site são rejeitados.
+- CORS fica desativado, salvo origens configuradas explicitamente.
+
+## Autenticação
 
 ### `POST /api/login`
 
-Corpo JSON:
+Header obrigatório:
+
+```http
+X-Requested-With: XMLHttpRequest
+Content-Type: application/json
+```
+
+Corpo:
 
 ```json
 {
-  "username": "usuario",
-  "password": "senha",
-  "remember_me": true
+  "username": "operador",
+  "password": "senha-pessoal",
+  "remember_me": false
 }
 ```
 
-Sucesso: `200` com mensagem de login, cookie de sessão e cookie `remember_token`. Falha: `401`.
-
-O backend gera `csrf_token` na sessão. O frontend obtém esse valor em `GET /api/session-data` e envia-o no header `X-CSRF-Token` ao acionar portões.
+Retorna `200` em sucesso, `401` para credenciais inválidas, `429` quando o limite de tentativas é atingido e `400` para JSON inválido. O token persistente só é criado quando `remember_me` é `true`.
 
 ### `POST /api/logout`
 
-Exige sessão, grava `LOGOUT`, limpa a sessão e retorna `200`.
+Exige sessão e CSRF. Revoga tokens persistentes, limpa a sessão e retorna JSON.
 
 ### `GET /api/session-data`
 
-Exige sessão e retorna um objeto semelhante a:
+Retorna perfil, role calculada, token CSRF, câmeras autorizadas e portões:
 
 ```json
 {
-  "user_id": 1,
-  "username": "admin",
-  "display_name": "Administrador",
-  "is_admin": true,
-  "cameras": [{"id": 1, "name": "Câmera 1 - Entrada"}],
+  "user_id": 7,
+  "username": "operador",
+  "display_name": "Operador",
+  "is_admin": false,
+  "cameras": [{"id": 3, "name": "Pátio"}],
   "gates": [{"id": 1, "name": "Portão 1", "color": "blue"}],
-  "csrf_token": "...",
-  "email1": "...",
+  "csrf_token": "<token>",
+  "email1": null,
   "email2": null,
   "phone_numbers": []
 }
 ```
 
-O token mostrado no exemplo é ilustrativo. Não registrar ou compartilhar tokens reais.
+Nunca registre o token real.
+
+## Câmeras e snapshots
+
+| Método | Rota | Acesso | Finalidade |
+|---|---|---|---|
+| `GET` | `/camera/<channel>` | usuário autorizado na câmera | Snapshot JPEG |
+| `GET` | `/camera/<channel>/stream` | usuário autorizado na câmera | Stream MJPEG |
+| `GET` | `/snapshots/<filename>` | administrador | Imagem arquivada de acionamento |
+
+O nome de snapshot precisa corresponder ao formato gerado pelo backend. Caminhos arbitrários retornam `404`.
 
 ## Portões
 
 ### `POST /gate/<channel>`
 
-Exige sessão e `X-CSRF-Token` válido. Somente `channel` 1 e 2 são aceitos; outros retornam `404`. Falha de autenticação com o DVR retorna normalmente `502`; falhas HTTP ao comunicar com o dispositivo retornam `500`; falha CSRF retorna `403`.
+Exige sessão e CSRF. Aceita somente canais 1 e 2. Os dois canais enviam ON para duas saídas `ExAlarmOut`, aguardam cinco segundos e enviam OFF.
 
-O comando interno usa:
+Retornos principais:
 
-```json
-{
-  "method": "configManager.setConfig",
-  "params": {
-    "name": "ExAlarmOut",
-    "table": [{"Mode": 1}, {"Mode": 1}]
-  },
-  "id": 101,
-  "session": "<WebClientSessionID>"
-}
-```
+- `200`: pulso e desligamento concluídos;
+- `403`: CSRF inválido;
+- `404`: canal não suportado;
+- `409`: outro acionamento em andamento;
+- `429`: intervalo mínimo entre acionamentos ainda não terminou;
+- `502`: sessão do DVR, confirmação de estado ou comunicação falhou.
 
-Depois, envia a mesma estrutura com `Mode: 0` e `id: 102`.
+O backend não repete automaticamente um pulso não confirmado.
 
 ### `POST /api/admin/refresh-device-session`
 
-Exige admin e força a coleta do `WebClientSessionID` via Selenium. Sucesso: `200`; falha: `502`.
+Exige administrador e CSRF. Invalida/renova a sessão WebClient do DVR.
 
-## Administração
+## Administração de usuários
 
 ### `POST /api/admin/users`
 
-Exige admin. Corpo JSON mínimo:
+Exige administrador e CSRF.
 
 ```json
 {
-  "username": "novo_usuario",
-  "password": "senha-inicial",
-  "display_name": "Nome",
+  "username": "novo_operador",
+  "password": "senha-com-12-ou-mais",
+  "display_name": "Novo Operador",
   "role": "user",
-  "email1": "contato@example.com",
+  "email1": "contato@example.invalid",
   "email2": null,
-  "phone_numbers": ["(00) 00000-0000"]
+  "phone_numbers": []
 }
 ```
 
-Retorna `201`. O limite de telefones é 10; usuário duplicado retorna `409`.
+- `username`: 3 a 80 caracteres, usando letras, números, ponto, hífen ou sublinhado;
+- `password`: 12 a 128 caracteres;
+- `role`: somente `admin` ou `user`;
+- no máximo 10 telefones, com até 30 caracteres cada.
+
+Retorna `201`; duplicidade retorna `409`.
 
 ### `GET /api/admin/users`
 
-Exige admin. Retorna usuários sem o hash de senha, incluindo contatos e role.
+Exige administrador. Não retorna hashes de senha.
 
-### `PUT` ou `POST /api/admin/users/<user_id>`
+### `POST|PUT /api/admin/users/<user_id>`
 
-Exige sessão. Admin pode editar qualquer usuário; usuário comum só pode editar o próprio perfil e não pode trocar o nome de login. O corpo aceita `username`, `display_name`, `password`, `email1`, `email2` e `phone_numbers`. A role não é atualizada por essa rota.
+Exige sessão e CSRF. Administrador edita qualquer usuário; usuário comum edita apenas o próprio perfil e não pode trocar o login. Alteração de senha revoga tokens persistentes.
 
 ### `DELETE /api/admin/users/<user_id>`
 
-Exige admin. Não permite apagar a própria conta. Remove associações de câmeras e retorna `200`.
+Exige administrador e CSRF. A conta autenticada não pode excluir a si própria.
 
 ### `GET /api/admin/logs`
 
-Exige admin. Retorna os últimos 200 eventos, ordenados do mais recente para o mais antigo. Quando a descrição contém `[SNAPSHOTS]:`, os nomes são expostos em `attachments`.
+Exige administrador. Retorna os 200 eventos mais recentes e a lista de snapshots válidos associados.
 
-## Tipos de evento observados
+Eventos atuais incluem `LOGIN`, `LOGOUT`, `GATE_OPEN`, `GATE_UNCONFIRMED`, `USER_CREATE`, `USER_UPDATE` e `USER_DELETE`.
 
-- `LOGIN`
-- `LOGOUT`
-- `GATE_OPEN`
-- `USER_CREATE`
-- `USER_UPDATE`
-- `USER_DELETE`
+## Compatibilidade Nginx
 
-## Compatibilidade com o frontend estático antigo
-
-O `frontend/script.js` usa `/cameras/<id>/snapshot.jpg`. Essa rota não existe em `proxy.py`; ela é criada externamente pelo bloco regex das configurações Nginx e encaminhada para `/camera/<id>`. Em execução sem Nginx, esse frontend não deve ser considerado equivalente ao frontend Jinja sem configurar uma camada de compatibilidade.
+O frontend estático chama `/cameras/<id>/snapshot.jpg`. O Nginx traduz esse caminho para `/camera/<id>`; o Flask não oferece a rota plural diretamente.

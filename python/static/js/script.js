@@ -2,6 +2,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const vehicleButton = document.getElementById('open-vehicle-gate');
     const pedestrianButton = document.getElementById('open-pedestrian-gate');
     const statusMessage = document.getElementById('status-message');
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
     const setStatus = (message, type = '') => {
         statusMessage.textContent = message;
@@ -22,6 +23,8 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const response = await fetch(endpoint, {
                 method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'X-CSRF-Token': csrfToken },
             });
 
             const result = await response.json();

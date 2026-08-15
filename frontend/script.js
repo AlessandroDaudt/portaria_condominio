@@ -13,6 +13,46 @@ let _overlayTouchStartY = null;
 let _overlayTouchCurrY = null;
 let _overlayHandlersBound = false;
 
+function csrfHeaders(extra = {}) {
+  return { ...extra, 'X-CSRF-Token': SESSION.csrf || '' };
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[character]);
+}
+
+function positiveInteger(value) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function appendPhoneInput(container, value = '') {
+  if (!container || container.children.length >= 10) return;
+  const row = document.createElement('div');
+  row.style.display = 'flex';
+  row.style.gap = '6px';
+  row.style.marginBottom = '6px';
+
+  const input = document.createElement('input');
+  input.type = 'tel';
+  input.name = 'phone_numbers[]';
+  input.value = String(value ?? '');
+  input.placeholder = '(XX) XXXXX-XXXX';
+  input.style.cssText = 'flex:1; padding:8px; border:1px solid #ddd; border-radius:6px;';
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'gate-btn inline';
+  button.textContent = 'Remover';
+  button.setAttribute('aria-label', 'remover telefone');
+  button.addEventListener('click', () => row.remove());
+
+  row.append(input, button);
+  container.appendChild(row);
+}
+
 function formatBrTime(ts) {
   try {
     if (!ts) return '';
@@ -29,13 +69,32 @@ function logConsole(message, level = 'info') {
   if (!wrap) return;
   const ts = new Date().toLocaleTimeString();
   // Atualiza uma única linha de status (sem acumular histórico)
-  wrap.innerHTML = `<div class="log ${level}">[${ts}] ${message}</div>`;
+  const line = document.createElement('div');
+  line.className = `log ${['info', 'success', 'error'].includes(level) ? level : 'info'}`;
+  line.textContent = `[${ts}] ${message}`;
+  wrap.replaceChildren(line);
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  if (!IS_LOGIN_PAGE) {
-    await carregarSessaoOuRedirecionar();
-    buildAdminMenu();
+  if (IS_LOGIN_PAGE) {
+    const form = document.getElementById('login-form');
+    if (form) form.addEventListener('submit', window._loginFormHandler);
+    fetch('/api/session-data', { credentials: 'include' })
+      .then(response => { if (response.ok) location.href = '/'; })
+      .catch(() => {});
+    return;
+  }
+
+  await carregarSessaoOuRedirecionar();
+  if (!SESSION.user) return;
+  buildAdminMenu();
+
+  const page = location.pathname.split('/').pop();
+  if (page === 'users.html') return window._usersPageInit();
+  if (page === 'logs.html') return window._logsPageInit();
+  if (page === 'profile.html') return window._profilePageInit();
+  if (page === 'settings.html') return window._settingsPageInit();
+
     // Em dispositivos móveis, mover os botões para o topo
     if (IS_MOBILE) {
       const camerasSection = document.getElementById('cameras-section');
@@ -57,7 +116,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const backBtn = document.getElementById('overlay-back-btn');
   if (backBtn) backBtn.addEventListener('click', closeCameraOverlay);
   logConsole('Interface pronta. Selecione um portão para acionar.', 'info');
-  }
 });
 
 async function carregarSessaoOuRedirecionar() {
@@ -110,17 +168,19 @@ async function carregarListaUsuarios() {
       '<th style="text-align:left; padding:8px; border-bottom:1px solid #ddd;">Ações</th>'+
       '</tr></thead><tbody>';
     users.forEach(u => {
-      const phones = (u.phone_numbers || []).join(', ');
+      const id = positiveInteger(u.id);
+      if (!id) return;
+      const phones = (u.phone_numbers || []).map(escapeHtml).join(', ');
       html += `<tr>`+
-        `<td style="padding:8px; border-bottom:1px solid #eee;">${u.username}</td>`+
-        `<td style="padding:8px; border-bottom:1px solid #eee;">${u.display_name || u.username}</td>`+
-        `<td style="padding:8px; border-bottom:1px solid #eee;">${u.email1 || '-'}</td>`+
+        `<td style="padding:8px; border-bottom:1px solid #eee;">${escapeHtml(u.username)}</td>`+
+        `<td style="padding:8px; border-bottom:1px solid #eee;">${escapeHtml(u.display_name || u.username)}</td>`+
+        `<td style="padding:8px; border-bottom:1px solid #eee;">${escapeHtml(u.email1 || '-')}</td>`+
         `<td style="padding:8px; border-bottom:1px solid #eee;">${phones || '-'}</td>`+
-        `<td style="padding:8px; border-bottom:1px solid #eee; color:#06b6d4;">${u.role}</td>`+
+        `<td style="padding:8px; border-bottom:1px solid #eee; color:#06b6d4;">${escapeHtml(u.role)}</td>`+
         `<td style="padding:8px; border-bottom:1px solid #eee;">`+
           `<div class="action-buttons">`+
-            `<button data-action="edit" data-id="${u.id}" class="gate-btn">Editar</button>`+
-            `${(SESSION.user && SESSION.user.user_id !== u.id) ? `<button data-action="del" data-id="${u.id}" data-username="${u.username}" class="gate-btn btn-danger">Apagar</button>`: ''}`+
+            `<button data-action="edit" data-id="${id}" class="gate-btn">Editar</button>`+
+            `${(SESSION.user && SESSION.user.user_id !== id) ? `<button data-action="del" data-id="${id}" data-username="${escapeHtml(u.username)}" class="gate-btn btn-danger">Apagar</button>`: ''}`+
           `</div>`+
         `</td>`+
       `</tr>`;
@@ -128,7 +188,8 @@ async function carregarListaUsuarios() {
     html += '</tbody></table>';
     cont.innerHTML = html;
   } catch (e) {
-    cont.innerHTML = `<p style="color:#dc2626;">Erro ao carregar utilizadores: ${e.message}</p>`;
+    cont.textContent = `Erro ao carregar utilizadores: ${e.message}`;
+    cont.style.color = '#dc2626';
   }
 }
 
@@ -147,7 +208,12 @@ async function submitUserForm(ev) {
   if (pwd) payload.password = pwd;
   const url = id ? `${API_BASE_URL}/api/admin/users/${id}` : `${API_BASE_URL}/api/admin/users`;
   try {
-    const r = await fetch(url, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const r = await fetch(url, {
+      method: 'POST',
+      credentials: 'include',
+      headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload)
+    });
     if (!r.ok) throw new Error(await r.text());
     alert(`Utilizador ${id ? 'atualizado' : 'criado'} com sucesso.`);
     if (document.getElementById('users-table-container')) await carregarListaUsuarios();
@@ -159,7 +225,11 @@ async function submitUserForm(ev) {
 async function deleteUserById(id, username) {
   if (!confirm(`Apagar utilizador '${username}'?`)) return;
   try {
-    const r = await fetch(`${API_BASE_URL}/api/admin/users/${id}`, { method: 'DELETE', credentials: 'include' });
+    const r = await fetch(`${API_BASE_URL}/api/admin/users/${id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: csrfHeaders()
+    });
     if (!r.ok) throw new Error(await r.text());
     await carregarListaUsuarios();
   } catch (e) { alert(`Erro ao apagar: ${e.message}`); }
@@ -182,19 +252,25 @@ async function carregarLogs() {
       '<th style="text-align:left; padding:8px; border-bottom:1px solid #ddd;">Imagens</th>'+
       '</tr></thead><tbody>';
     logs.forEach(l => {
-      const ts = formatBrTime(l.timestamp);
-      const imgs = (l.attachments || []).map(fn => `<a href="/snapshots/${fn}" target="_blank"><img src="/snapshots/${fn}" alt="snapshot" style="height:60px; border:1px solid #374151; border-radius:4px; margin-right:4px;"/></a>`).join('');
+      const ts = escapeHtml(formatBrTime(l.timestamp));
+      const imgs = (l.attachments || []).map(fn => {
+        const path = encodeURIComponent(String(fn));
+        return `<a href="/snapshots/${path}" target="_blank" rel="noopener noreferrer"><img src="/snapshots/${path}" alt="snapshot" style="height:60px; border:1px solid #374151; border-radius:4px; margin-right:4px;"/></a>`;
+      }).join('');
       html += `<tr>`+
         `<td style=\"padding:8px; border-bottom:1px solid #eee; color:#6b7280;\">${ts}</td>`+
-        `<td style=\"padding:8px; border-bottom:1px solid #eee; font-weight:600;\">${l.username}</td>`+
-        `<td style=\"padding:8px; border-bottom:1px solid #eee; color:#f59e0b;\">${l.event_type}</td>`+
-        `<td style=\"padding:8px; border-bottom:1px solid #eee;\">${l.description || ''}</td>`+
+        `<td style=\"padding:8px; border-bottom:1px solid #eee; font-weight:600;\">${escapeHtml(l.username)}</td>`+
+        `<td style=\"padding:8px; border-bottom:1px solid #eee; color:#f59e0b;\">${escapeHtml(l.event_type)}</td>`+
+        `<td style=\"padding:8px; border-bottom:1px solid #eee;\">${escapeHtml(l.description || '')}</td>`+
         `<td style=\"padding:8px; border-bottom:1px solid #eee;\">${imgs || '-'}</td>`+
       `</tr>`;
     });
     html += '</tbody></table>';
     cont.innerHTML = html;
-  } catch (e) { cont.innerHTML = `<p style="color:#dc2626;">Erro ao carregar logs: ${e.message}</p>`; }
+  } catch (e) {
+    cont.textContent = `Erro ao carregar logs: ${e.message}`;
+    cont.style.color = '#dc2626';
+  }
 }
 
 function preencherPerfil() {
@@ -214,16 +290,7 @@ function preencherPerfil() {
 function addPhoneInputProfile(val='') {
   const phoneWrap = document.getElementById('profile-phones');
   if (!phoneWrap) return;
-  if (phoneWrap.children.length >= 10) return;
-  const div = document.createElement('div');
-  div.style.display = 'flex';
-  div.style.gap = '6px';
-  div.style.marginBottom = '6px';
-  div.innerHTML = `<input type="tel" name="phone_numbers[]" value="${val}" style="flex:1; padding:8px; border:1px solid #ddd; border-radius:6px;" placeholder="(XX) XXXXX-XXXX">`+
-                  `<button type="button" aria-label="remover" class="gate-btn inline">Remover</button>`;
-  const btn = div.querySelector('button');
-  btn.addEventListener('click', () => div.remove());
-  phoneWrap.appendChild(div);
+  appendPhoneInput(phoneWrap, val);
 }
 
 async function submitProfile(ev) {
@@ -239,7 +306,12 @@ async function submitProfile(ev) {
   if (pwd) payload.password = pwd;
   try {
     const id = SESSION.user.user_id;
-    const r = await fetch(`${API_BASE_URL}/api/admin/users/${id}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const r = await fetch(`${API_BASE_URL}/api/admin/users/${id}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload)
+    });
     if (!r.ok) throw new Error(await r.text());
     alert('Perfil atualizado com sucesso.');
   } catch (e) {
@@ -249,9 +321,7 @@ async function submitProfile(ev) {
 
 // helpers para páginas dedicadas
 window._usersPageInit = async function () {
-  await carregarSessaoOuRedirecionar();
   if (!SESSION.user || !SESSION.user.is_admin) { location.href = '/'; return; }
-  buildAdminMenu();
   await carregarListaUsuarios();
   const createBtn = document.getElementById('create-user-btn');
   const formWrap = document.getElementById('user-editor');
@@ -266,13 +336,7 @@ window._usersPageInit = async function () {
     form.addEventListener('submit', submitUserForm);
     document.getElementById('add-phone-btn').addEventListener('click', () => {
       const list = document.getElementById('user-phones');
-      if (list.children.length >= 10) return;
-      const d = document.createElement('div');
-      d.style.display='flex'; d.style.gap='6px'; d.style.marginBottom='6px';
-      d.innerHTML = `<input type="tel" name="phone_numbers[]" style="flex:1; padding:8px; border:1px solid #ddd; border-radius:6px;" placeholder="(XX) XXXXX-XXXX">`+
-                    `<button type="button" class="gate-btn inline">Remover</button>`;
-      d.querySelector('button').addEventListener('click', () => d.remove());
-      list.appendChild(d);
+      appendPhoneInput(list);
     });
     document.getElementById('users-table-container').addEventListener('click', (ev) => {
       const btn = ev.target.closest('button[data-action]');
@@ -293,12 +357,7 @@ window._usersPageInit = async function () {
           const list = document.getElementById('user-phones');
           list.innerHTML = '';
           (u.phone_numbers || ['']).forEach(p => {
-            const d = document.createElement('div');
-            d.style.display='flex'; d.style.gap='6px'; d.style.marginBottom='6px';
-            d.innerHTML = `<input type=\"tel\" name=\"phone_numbers[]\" value=\"${p}\" style=\"flex:1; padding:8px; border:1px solid #ddd; border-radius:6px;\" placeholder=\"(XX) XXXXX-XXXX\">`+
-                          `<button type=\"button\" class=\"gate-btn inline\">Remover</button>`;
-            d.querySelector('button').addEventListener('click', () => d.remove());
-            list.appendChild(d);
+            appendPhoneInput(list, p);
           });
           formWrap.style.display = 'block';
         });
@@ -311,15 +370,11 @@ window._usersPageInit = async function () {
 }
 
 window._logsPageInit = async function () {
-  await carregarSessaoOuRedirecionar();
   if (!SESSION.user || !SESSION.user.is_admin) { location.href = '/'; return; }
-  buildAdminMenu();
   await carregarLogs();
 }
 
 window._profilePageInit = async function () {
-  await carregarSessaoOuRedirecionar();
-  buildAdminMenu();
   preencherPerfil();
   const form = document.getElementById('profile-form');
   if (form) form.addEventListener('submit', submitProfile);
@@ -329,8 +384,6 @@ window._profilePageInit = async function () {
 
 // Página de Configurações
 window._settingsPageInit = async function () {
-  await carregarSessaoOuRedirecionar();
-  buildAdminMenu();
   const cont = document.getElementById('settings-container');
   if (!cont) return;
   const isAdmin = !!(SESSION.user && SESSION.user.is_admin);
@@ -346,7 +399,13 @@ window._settingsPageInit = async function () {
   const logoutBtn = document.getElementById('settings-logout');
   if (logoutBtn) {
     logoutBtn.addEventListener('click', async () => {
-      try { await fetch(`${API_BASE_URL}/api/logout`, { method: 'POST', credentials: 'include' }); } catch {}
+      try {
+        await fetch(`${API_BASE_URL}/api/logout`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: csrfHeaders()
+        });
+      } catch {}
       window.location.href = '/login.html';
     });
   }
@@ -369,28 +428,33 @@ function montarCameras() {
   }
 
   cameras.forEach((cam) => {
+    const cameraId = positiveInteger(cam.id);
+    if (!cameraId) return;
     const cameraDiv = document.createElement('div');
     cameraDiv.className = 'camera-item';
-    const imgId = `cam-img-${cam.id}`;
-    cameraDiv.innerHTML = `
-      <h3>${cam.name || 'Câmera ' + cam.id}</h3>
-      <img id="${imgId}" alt="Câmera ${cam.id}" style="width: 100%; height: 180px; object-fit: cover; border-radius: 4px; background: #222;" />
-    `;
+    const imgId = `cam-img-${cameraId}`;
+    const heading = document.createElement('h3');
+    heading.textContent = cam.name || `Câmera ${cameraId}`;
+    const image = document.createElement('img');
+    image.id = imgId;
+    image.alt = `Câmera ${cameraId}`;
+    image.style.cssText = 'width:100%; height:180px; object-fit:cover; border-radius:4px; background:#222;';
+    cameraDiv.append(heading, image);
     container.appendChild(cameraDiv);
 
-    const imgEl = cameraDiv.querySelector(`#${imgId}`);
+    const imgEl = image;
     let delayMs = 1000; // 1 FPS inicial
     const loop = () => {
       // define handlers antes de trocar o src
       imgEl.onload = () => { delayMs = 1000; setTimeout(loop, delayMs); };
       imgEl.onerror = () => { delayMs = Math.min(delayMs * 2, 15000); setTimeout(loop, delayMs); };
-      imgEl.src = `/cameras/${cam.id}/snapshot.jpg?ts=${Date.now()}`;
+      imgEl.src = `/cameras/${cameraId}/snapshot.jpg?ts=${Date.now()}`;
     };
     loop();
 
     // Click para foco (agora também em PCs)
     imgEl.style.cursor = 'pointer';
-    imgEl.addEventListener('click', () => openCameraOverlay(cam.id, cam.name));
+    imgEl.addEventListener('click', () => openCameraOverlay(cameraId, cam.name));
   });
 }
 
@@ -412,7 +476,11 @@ function renderOverlayGates() {
   gates.forEach(g => {
     const div = document.createElement('div');
     div.className = 'controle-item';
-    div.innerHTML = `<button class="gate-btn" data-gate-id="${g.id}">${g.name}</button>`;
+    const button = document.createElement('button');
+    button.className = 'gate-btn';
+    button.dataset.gateId = String(g.id);
+    button.textContent = g.name;
+    div.appendChild(button);
     cont.appendChild(div);
   });
   cont.addEventListener('click', async (ev) => {
@@ -520,14 +588,18 @@ function montarPortoes() {
   ];
 
   gates.forEach((gate) => {
+    const gateId = positiveInteger(gate.id);
+    if (!gateId) return;
     const div = document.createElement('div');
     div.className = 'controle-item';
-    const label = gate.id === 1
+    const label = gateId === 1
       ? 'Portão de Pedestres'
-      : (gate.id === 2 ? 'Portão de veiculos' : (gate.name || `Portão ${gate.id}`));
-    div.innerHTML = `
-      <button class="gate-btn" data-gate-id="${gate.id}">${label}</button>
-    `;
+      : (gateId === 2 ? 'Portão de veiculos' : (gate.name || `Portão ${gateId}`));
+    const button = document.createElement('button');
+    button.className = 'gate-btn';
+    button.dataset.gateId = String(gateId);
+    button.textContent = label;
+    div.appendChild(button);
     container.appendChild(div);
   });
 
@@ -549,7 +621,7 @@ async function abrirPortao(gateId) {
     const resp = await fetch(`${API_BASE_URL}/gate/${gateId}`, {
       method: 'POST',
       credentials: 'include',
-      headers: SESSION.csrf ? { 'X-CSRF-Token': SESSION.csrf } : {}
+      headers: csrfHeaders()
     });
     if (!resp.ok) {
       const txt = await resp.text();
@@ -568,7 +640,10 @@ async function realizarLogin(username, password, remember) {
   const resp = await fetch(`${API_BASE_URL}/api/login`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest'
+    },
     body: JSON.stringify({ username, password, remember_me: !!remember })
   });
   return resp;

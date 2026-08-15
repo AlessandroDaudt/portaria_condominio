@@ -1,6 +1,6 @@
 server {
     listen 80;
-    server_name mirantedovale.app.br 191.238.219.105;
+    server_name portaria.example.com;
 
     # ACME challenge (se usar Certbot)
     location /.well-known/acme-challenge/ { root /var/www/html; }
@@ -9,11 +9,11 @@ server {
 
 server {
     listen 443 ssl http2;
-    server_name mirantedovale.app.br 191.238.219.105;
+    server_name portaria.example.com;
 
     # Ajuste os caminhos de certificado conforme seu ambiente
-    ssl_certificate     /etc/letsencrypt/live/mirantedovale.app.br/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/mirantedovale.app.br/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/portaria.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/portaria.example.com/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
@@ -23,6 +23,21 @@ server {
     # Frontend estático em /op/intelbras2 (index.html, login.html, script.js, style.css)
     root /op/intelbras2;
     index index.html;
+    client_max_body_size 64k;
+
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    location ~ /.(?!well-known) {
+        return 404;
+    }
+    location ~* .(?:py|db|sqlite|sqlite3|har|log)$ {
+        return 404;
+    }
 
     # API (autenticação, sessão, administração)
     location /api/ {
@@ -80,7 +95,6 @@ server {
     # Cache leve para assets estáticos
     location ~* \.(?:css|js|png|jpg|jpeg|gif|svg|ico|webmanifest)$ {
         expires 7d;
-        add_header Cache-Control "public";
         try_files $uri =404;
     }
     location = / { try_files /index.html =404; }

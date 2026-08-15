@@ -1,6 +1,6 @@
 # Documentação do projeto
 
-Este diretório documenta o estado encontrado no projeto **Portaria Condominial / Controle de Portaria Intelbras**. A documentação foi escrita a partir da implementação existente e não representa uma refatoração.
+Este diretório documenta o projeto **Portaria Condominial / Controle de Portaria Intelbras** após a revisão de segurança e preparação para Git.
 
 ## Ordem recomendada de leitura
 
@@ -14,13 +14,10 @@ Este diretório documenta o estado encontrado no projeto **Portaria Condominial 
 
 ## Estado atual
 
-- O repositório Git local existe, está na branch `master`, não possui commits nem remote configurado.
 - A aplicação principal é `proxy.py`.
-- A pasta `templates/` é usada quando o Flask serve o frontend diretamente.
-- O conjunto `frontend/` é um frontend estático legado usado pelas configurações Nginx atuais.
-- A pasta `instance/` é o local esperado para o SQLite criado pelo Flask; o banco é runtime e não deve ser versionado.
-- O arquivo `.env.example` é o único arquivo de ambiente que deve ser compartilhado.
-
-## Escopo desta preparação
-
-Foram adicionados arquivos de documentação e de preparação do Git. A implementação existente foi preservada. Arquivos locais que contêm credenciais, sessões, logs, capturas ou dados gerados foram mantidos no disco, mas incluídos no `.gitignore` para não serem adicionados acidentalmente.
+- `templates/` é o frontend servido diretamente pelo Flask.
+- `frontend/` é o frontend estático usado pelas configurações Nginx.
+- `instance/` e `snapshots/` são dados de runtime e não devem ser versionados.
+- `.env.example` é o único arquivo de ambiente compartilhável.
+- `app.py` e `python/` são protótipos legados saneados, não entrypoints de produção.
+- O relatório detalhado da revisão está em [security_best_practices_report.md](../security_best_practices_report.md).

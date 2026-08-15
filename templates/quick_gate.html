@@ -26,9 +26,9 @@
       Dica: No Android (Chrome), pressione e segure o ícone do app para ver o atalho "Abrir Portão 2" e fixe-o na tela inicial. No iOS, adicione esta página à Tela de Início.
     </p>
   </div>
-  <script>
-    const csrfToken = {{ csrf_token|tojson|safe }};
-    const channel = {{ channel|tojson|safe }};
+  <script nonce="{{ CSP_NONCE }}">
+    const csrfToken = {{ csrf_token|tojson }};
+    const channel = {{ channel|tojson }};
     const btn = document.getElementById('go');
     const statusEl = document.getElementById('status');
 
@@ -56,11 +56,6 @@
 
     btn.addEventListener('click', triggerGate);
 
-    // Auto-acionar quando vier de atalho (parâmetro ?source=shortcut)
-    if (new URLSearchParams(location.search).get('source') === 'shortcut') {
-      setTimeout(() => triggerGate(), 300);
-    }
   </script>
 </body>
 </html>
-

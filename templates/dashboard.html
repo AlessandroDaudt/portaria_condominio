@@ -26,7 +26,7 @@
 {% endblock %}
 
 {% block page_scripts %}
-<script>
+<script nonce="{{ CSP_NONCE }}">
 document.addEventListener('DOMContentLoaded', () => {
     const cameraControllers = [];
 
@@ -71,25 +71,32 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function generateCamHtml(cam, prefix = '') {
+        const id = Number.parseInt(cam.id, 10);
+        if (!Number.isSafeInteger(id) || id < 1) return '';
+        const name = escapeHtml(cam.name || `Câmera ${id}`);
         return `
             <div class="bg-gray-700 p-4 rounded-lg flex flex-col items-center justify-center">
-                <h3 class="text-lg font-semibold mb-2">${cam.name}</h3>
+                <h3 class="text-lg font-semibold mb-2">${name}</h3>
                 <div class="w-full aspect-video bg-black rounded-md overflow-hidden relative">
-                    <img id="${prefix}video-feed-${cam.id}" src="https://placehold.co/1280x720/000000/FFFFFF?text=Carregando..." alt="[Imagem da ${cam.name}]" class="w-full h-full object-cover" crossorigin="use-credentials">
-                    <div id="${prefix}overlay-${cam.id}" class="camera-overlay">
-                        <button id="${prefix}reconnect-btn-${cam.id}" class="bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-1 px-3 rounded-md text-sm">Reconectar</button>
+                    <img id="${prefix}video-feed-${id}" src="https://placehold.co/1280x720/000000/FFFFFF?text=Carregando..." alt="[Imagem da ${name}]" class="w-full h-full object-cover" crossorigin="use-credentials">
+                    <div id="${prefix}overlay-${id}" class="camera-overlay">
+                        <button id="${prefix}reconnect-btn-${id}" class="bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-1 px-3 rounded-md text-sm">Reconectar</button>
                     </div>
                 </div>
             </div>`;
     }
 
     function generateGateHtml(gate, prefix = '') {
-        const icon = gate.id % 2 !== 0
+        const id = Number.parseInt(gate.id, 10);
+        if (!Number.isSafeInteger(id) || id < 1) return '';
+        const color = gate.color === 'green' ? 'green' : 'blue';
+        const name = escapeHtml(gate.name || `Portão ${id}`);
+        const icon = id % 2 !== 0
           ? `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-3" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd" /></svg>`
           : `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" /></svg>`;
         return `
-            <button id="${prefix}gate-btn-${gate.id}" class="w-full bg-${gate.color}-600 hover:bg-${gate.color}-700 text-white font-bold py-4 px-6 rounded-lg text-lg shadow-lg transition-transform transform hover:scale-105">
-                <span class="flex items-center justify-center">${icon} Abrir ${gate.name || `Portão ${gate.id}`}</span>
+            <button id="${prefix}gate-btn-${id}" class="w-full bg-${color}-600 hover:bg-${color}-700 text-white font-bold py-4 px-6 rounded-lg text-lg shadow-lg transition-transform transform hover:scale-105">
+                <span class="flex items-center justify-center">${icon} Abrir ${name}</span>
             </button>`;
     }
 
@@ -121,7 +128,9 @@ document.addEventListener('DOMContentLoaded', () => {
         [mobileCameraGrid, mobileGateControls, desktopCameraGrid, desktopGateControls].forEach(c => c.innerHTML = '');
 
         // Layout original: primeiras 4 câmeras
-        const cams = userData.cameras.slice(0, 4);
+        const cams = (Array.isArray(userData.cameras) ? userData.cameras : [])
+            .filter(cam => Number.isSafeInteger(Number.parseInt(cam.id, 10)))
+            .slice(0, 4);
 
         // Render câmeras
         cams.forEach(cam => {
@@ -130,7 +139,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         // Render botões
-        userData.gates.forEach(gate => {
+        const gates = (Array.isArray(userData.gates) ? userData.gates : [])
+            .filter(gate => Number.isSafeInteger(Number.parseInt(gate.id, 10)));
+        gates.forEach(gate => {
             desktopGateControls.innerHTML += generateGateHtml(gate, 'desktop-');
             mobileGateControls.innerHTML += generateGateHtml(gate, 'mobile-');
         });
@@ -143,8 +154,8 @@ document.addEventListener('DOMContentLoaded', () => {
         cameraControllers.forEach(c => c.start());
 
         // Eventos dos botões
-        userData.gates.forEach(gate => {
-            const id = gate.id;
+        gates.forEach(gate => {
+            const id = Number.parseInt(gate.id, 10);
             const name = gate.name || `Portão ${id}`;
             const desktopBtn = document.getElementById(`desktop-gate-btn-${id}`);
             const mobileBtn = document.getElementById(`mobile-gate-btn-${id}`);
@@ -162,4 +173,3 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 {% endblock %}
-
