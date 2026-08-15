@@ -1,0 +1,82 @@
+{% extends "layout.html" %}
+
+{% block title %}Gerenciar Utilizadores{% endblock %}
+
+{% block page_content %}
+<div id="admin-users-panel" class="bg-gray-700 p-6 rounded-lg mt-6">
+    <div class="flex justify-between items-center mb-4">
+        <h2 class="text-xl font-semibold">Gerenciar Utilizadores</h2>
+        <div>
+            <button id="create-user-btn" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg mr-4">Criar Utilizador</button>
+            <a href="/dashboard" class="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg">Voltar ao Dashboard</a>
+        </div>
+    </div>
+    <div id="users-table-container" class="overflow-x-auto">
+        <p class="text-gray-400">Carregando utilizadores...</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const usersTableContainer = document.getElementById('users-table-container');
+    const createUserBtn = document.getElementById('create-user-btn');
+
+    async function showUsersPanel() {
+        usersTableContainer.innerHTML = `<p class="text-gray-400">Carregando utilizadores...</p>`;
+        try {
+            const response = await fetch(`${PROXY_URL}/api/admin/users`, { credentials: 'include' });
+            if (!response.ok) throw new Error(await response.text());
+
+            currentUsers = await response.json(); // Atualiza a variável global
+
+            let tableHtml = `
+                <table class="min-w-full bg-gray-800 rounded-lg table-auto">
+                    <thead>
+                        <tr>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Utilizador (Login)</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Nome de Exibição</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Email</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Telefones</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Função</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="users-table-body" class="divide-y divide-gray-700">
+                        ${currentUsers.map(user => `
+                            <tr>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm font-medium text-white">${user.username}</td>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-300">${user.display_name}</td>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-300">${user.email1 || '-'}</td>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-300">${user.phone_numbers.join(',<br>') || '-'}</td>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm text-cyan-400">${user.role}</td>
+                                <td class="px-4 py-4 whitespace-nowrap text-sm font-medium">
+                                    <button data-user-id="${user.id}" class="edit-user-btn text-indigo-400 hover:text-indigo-300 mr-3">Editar</button>
+                                    ${currentUserData.user_id !== user.id ? `<button data-user-id="${user.id}" data-username="${user.username}" class="delete-user-btn text-red-500 hover:text-red-400">Apagar</button>` : ''}
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>`;
+            usersTableContainer.innerHTML = tableHtml;
+            document.getElementById('users-table-body').addEventListener('click', (event) => {
+                if (event.target.classList.contains('edit-user-btn')) {
+                    openUserModal('admin_edit', event.target.dataset.userId);
+                }
+                if (event.target.classList.contains('delete-user-btn')) {
+                    handleDeleteUser(event.target.dataset.userId, event.target.dataset.username);
+                }
+            });
+        } catch (error) {
+            usersTableContainer.innerHTML = `<p class="text-red-400">Erro ao carregar utilizadores: ${error.message}</p>`;
+        }
+    }
+
+    createUserBtn.addEventListener('click', () => openUserModal('create'));
+    userForm.addEventListener('submit', handleUserFormSubmit); // Listener para o formulário do modal
+
+    initializeLayout(showUsersPanel); // Inicializa o layout e depois carrega os utilizadores
+});
+</script>
+{% endblock %}

@@ -1,0 +1,329 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="w-full max-w-7xl mx-auto">
+    <div class="bg-gray-800 rounded-2xl shadow-2xl p-6 md:p-8 space-y-6">
+        <div class="flex justify-between items-center mb-6">
+            <div class="text-left">
+                <h1 class="text-3xl font-bold text-cyan-400">Controle de Portaria</h1>
+                <p id="welcome-message" class="text-lg text-gray-400">Bem-vindo, ...</p>
+            </div>
+            <div class="flex items-center space-x-4">
+                <div id="admin-menu-container" class="relative">
+                    <button id="admin-menu-btn" class="p-2 rounded-full hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-gray-800 focus:ring-white">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                    </button>
+                    <div id="admin-menu-dropdown" class="origin-top-right absolute right-0 mt-2 w-56 rounded-md shadow-lg bg-gray-700 ring-1 ring-black ring-opacity-5 focus:outline-none hidden" role="menu" aria-orientation="vertical">
+                        <div id="admin-menu-items" class="py-1" role="none">
+                            {% if session.get('user_id') %}
+                                <a href="/dashboard" class="text-gray-300 hover:bg-gray-600 hover:text-white block px-4 py-2 text-sm" role="menuitem">Dashboard</a>
+                                {% if session.get('role') == 'admin' %}
+                                    <a href="/users" class="text-gray-300 hover:bg-gray-600 hover:text-white block px-4 py-2 text-sm" role="menuitem">Gerenciar Utilizadores</a>
+                                    <a href="/logs" class="text-gray-300 hover:bg-gray-600 hover:text-white block px-4 py-2 text-sm" role="menuitem">Ver Logs</a>
+                                {% else %}
+                                    <a href="/profile" class="text-gray-300 hover:bg-gray-600 hover:text-white block px-4 py-2 text-sm" role="menuitem">Editar Meu Perfil</a>
+                                {% endif %}
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                <button id="logout-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg">Sair</button>
+            </div>
+        </div>
+
+        <!-- User Form Modal (used for create/edit user and edit profile) -->
+        <div id="user-form-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center hidden z-50">
+            <div class="bg-gray-800 rounded-2xl shadow-2xl p-8 space-y-6 w-full max-w-md">
+                <h2 id="user-form-title" class="text-2xl font-bold text-cyan-400"></h2>
+                <form id="user-form" class="space-y-4">
+                    <input type="hidden" id="user-form-id">
+                    <div>
+                        <label for="edit-username" class="text-sm font-medium text-gray-300">Nome de Login (Utilizador)</label>
+                        <input type="text" id="edit-username" name="username" required class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-cyan-500 focus:border-cyan-500">
+                    </div>
+                    <div>
+                        <label for="edit-display-name" class="text-sm font-medium text-gray-300">Nome de Exibição</label>
+                        <input type="text" id="edit-display-name" name="display_name" required class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-cyan-500 focus:border-cyan-500">
+                    </div>
+                    <div>
+                        <label for="edit-email1" class="text-sm font-medium text-gray-300">Email Principal</label>
+                        <input type="email" id="edit-email1" name="email1" class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-cyan-500 focus:border-cyan-500">
+                    </div>
+                    <div>
+                        <label for="edit-email2" class="text-sm font-medium text-gray-300">Email Secundário</label>
+                        <input type="email" id="edit-email2" name="email2" class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-cyan-500 focus:border-cyan-500">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-sm font-medium text-gray-300">Telefones de Contato (máx. 10)</label>
+                        <div id="phone-inputs-container" class="space-y-2"></div>
+                        <button type="button" id="add-phone-btn" class="mt-2 text-sm text-cyan-400 hover:text-cyan-300">+ Adicionar Telefone</button>
+                    </div>
+                    <div>
+                        <label for="edit-password" class="text-sm font-medium text-gray-300">Nova Senha (deixe em branco para não alterar)</label>
+                        <input type="password" id="edit-password" name="password" class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-cyan-500 focus:border-cyan-500">
+                    </div>
+                    <div id="user-form-message" class="h-5 text-center text-red-400 font-medium"></div>
+                    <div class="flex justify-end space-x-4 pt-2">
+                        <button type="button" id="cancel-user-form-btn" class="py-2 px-4 border border-gray-600 rounded-md shadow-sm text-sm font-medium text-gray-300 bg-gray-700 hover:bg-gray-600">Cancelar</button>
+                        <button type="submit" class="py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-cyan-600 hover:bg-cyan-700">Salvar Alterações</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        {% block page_content %}{% endblock %}
+
+        <div id="message-box" class="h-10 text-center font-medium mt-4"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let currentUserData = null;
+
+    // Elementos do Modal de Edição/Criação (movidos para layout.html)
+    const userFormModal = document.getElementById('user-form-modal');
+    const userForm = document.getElementById('user-form');
+    const userFormTitle = document.getElementById('user-form-title');
+    const cancelUserFormBtn = document.getElementById('cancel-user-form-btn');
+    const userFormMessage = document.getElementById('user-form-message');
+    const addPhoneBtn = document.getElementById('add-phone-btn');
+    function displayMessage(text, type) {
+        const messageBox = document.getElementById('message-box');
+        messageBox.textContent = text;
+        messageBox.className = 'h-10 text-center font-medium mt-4';
+        switch (type) {
+            case 'success': messageBox.classList.add('text-green-400'); break;
+            case 'error': messageBox.classList.add('text-red-400'); break;
+            case 'info': default: messageBox.classList.add('text-yellow-300'); break;
+        }
+    }
+
+    let currentUsers = []; // Cache da lista de utilizadores para edição (global para o modal)
+
+    function buildNav(userData) {
+        document.getElementById('welcome-message').textContent = `Bem-vindo, ${userData.display_name}!`;
+        const menuItemsContainer = document.getElementById('admin-menu-items');
+        menuItemsContainer.innerHTML = '';
+
+        let menuHtml = `<a href="/dashboard" class="text-gray-300 hover:bg-gray-600 hover:text-white block px-4 py-2 text-sm" role="menuitem">Dashboard</a>`;
+
+        if (userData.is_admin) {
+            menuHtml += `<a href="/users" class="text-gray-300 hover:bg-gray-600 hover:text-white block px-4 py-2 text-sm" role="menuitem">Gerenciar Utilizadores</a>`;
+            menuHtml += `<a href="/logs" class="text-gray-300 hover:bg-gray-600 hover:text-white block px-4 py-2 text-sm" role="menuitem">Ver Logs</a>`;
+        } else {
+            menuHtml += `<a href="/profile" class="text-gray-300 hover:bg-gray-600 hover:text-white block px-4 py-2 text-sm" role="menuitem">Editar Meu Perfil</a>`;
+        }
+        menuItemsContainer.innerHTML = menuHtml;
+        console.log("DEBUG: Conteúdo do menu após innerHTML:", menuItemsContainer.innerHTML);
+
+        document.getElementById('admin-menu-btn').addEventListener('click', () => {
+            document.getElementById('admin-menu-dropdown').classList.toggle('hidden');
+        });
+    }
+
+    async function initializeLayout(pageInitializer) {
+        try {
+            const response = await fetch(`${PROXY_URL}/api/session-data`, { credentials: 'include' });
+            if (response.status === 401) {
+                window.location.href = '/login';
+                return;
+            }
+            if (!response.ok) {
+                throw new Error('Falha ao carregar dados da sessão.');
+            }
+            currentUserData = await response.json();
+            buildNav(currentUserData);
+
+            if (pageInitializer) {
+                pageInitializer(currentUserData);
+            }
+        } catch (error) {
+            displayMessage(error.message, 'error');
+        }
+
+        document.getElementById('logout-btn').addEventListener('click', async () => {
+            await fetch(`${PROXY_URL}/api/logout`, { method: 'POST', credentials: 'include' });
+            window.location.href = '/login';
+        });
+
+        // --- Funções e Listeners para o Modal de Utilizadores (global) ---
+        function addPhoneInput(number = '') {
+            const container = document.getElementById('phone-inputs-container');
+            if (container.children.length >= 10) {
+                addPhoneBtn.classList.add('hidden');
+                return;
+            }
+
+            const div = document.createElement('div');
+            div.className = 'flex items-center space-x-2';
+            div.innerHTML = `
+                <input type="tel" value="${number}" class="block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-cyan-500 focus:border-cyan-500 phone-input" placeholder="(XX) XXXXX-XXXX">
+                <button type="button" class="remove-phone-btn text-red-500 hover:text-red-400 p-1 rounded-full text-xl font-bold flex items-center justify-center h-6 w-6">&times;</button>
+            `;
+            container.appendChild(div);
+
+            div.querySelector('.remove-phone-btn').addEventListener('click', () => {
+                container.removeChild(div);
+                addPhoneBtn.classList.remove('hidden');
+            });
+
+            if (container.children.length >= 10) addPhoneBtn.classList.add('hidden');
+        }
+
+        function openUserModal(mode, userId = null) {
+            userForm.reset();
+            userFormMessage.textContent = '';
+            const usernameInput = userForm.elements['edit-username'];
+            const passwordInput = userForm.elements['edit-password'];
+            const passwordLabel = passwordInput.previousElementSibling;
+
+            let user = null;
+            if (mode === 'user_edit') {
+                user = currentUserData;
+            } else if (userId) {
+                user = currentUsers.find(u => u.id == userId);
+            }
+            if (mode !== 'create' && !user) {
+                console.error("Dados do utilizador não encontrados para o modo de edição.", {mode, userId});
+                return;
+            }
+
+            userForm.elements['user-form-id'].value = userId || '';
+
+            switch (mode) {
+                case 'create':
+                    userFormTitle.textContent = 'Criar Novo Utilizador';
+                    usernameInput.disabled = false;
+                    passwordLabel.textContent = 'Senha (obrigatório)';
+                    break;
+                case 'admin_edit':
+                    userFormTitle.textContent = `Editar Utilizador: ${user.username}`;
+                    usernameInput.disabled = false;
+                    passwordLabel.textContent = 'Nova Senha (deixe em branco para não alterar)';
+                    break;
+                case 'user_edit':
+                    userFormTitle.textContent = 'Editar Meu Perfil';
+                    usernameInput.disabled = true;
+                    passwordLabel.textContent = 'Nova Senha (deixe em branco para não alterar)';
+                    break;
+            }
+
+            if (user) {
+                userForm.elements['edit-username'].value = user.username;
+                userForm.elements['edit-display-name'].value = user.display_name;
+                userForm.elements['edit-email1'].value = user.email1 || '';
+                userForm.elements['edit-email2'].value = user.email2 || '';
+
+                const phoneContainer = document.getElementById('phone-inputs-container');
+                phoneContainer.innerHTML = '';
+                if (user.phone_numbers && user.phone_numbers.length > 0) {
+                    user.phone_numbers.forEach(number => addPhoneInput(number));
+                } else {
+                    addPhoneInput();
+                }
+            } else {
+                const phoneContainer = document.getElementById('phone-inputs-container');
+                phoneContainer.innerHTML = '';
+                addPhoneInput();
+            }
+
+            addPhoneBtn.classList.remove('hidden');
+            userForm.elements['edit-password'].value = '';
+
+            userFormModal.classList.remove('hidden');
+        }
+        // Expõe funções usadas por outras páginas
+        window.openUserModal = openUserModal;
+
+        function closeUserFormModal() {
+            userFormModal.classList.add('hidden');
+        }
+
+        cancelUserFormBtn.addEventListener('click', closeUserFormModal);
+        addPhoneBtn.addEventListener('click', () => addPhoneInput());
+    }
+
+    // Funções globais para manipulação de utilizadores (usadas por users.html e profile.html)
+    async function handleDeleteUser(userId, username) {
+        if (!confirm(`Tem a certeza que deseja apagar o utilizador "${username}"? Esta ação não pode ser desfeita.`)) {
+            return;
+        }
+        try {
+            const response = await fetch(`${PROXY_URL}/api/admin/users/${userId}`, {
+                method: 'DELETE',
+                credentials: 'include'
+            });
+            if (response.ok) {
+                displayMessage('Utilizador apagado com sucesso!', 'success');
+                // Se estiver na página de usuários, recarrega a lista
+                if (window.location.pathname === '/users') {
+                    await showUsersPanel(); // showUsersPanel é definida em users.html
+                }
+            } else {
+                const errorText = await response.text();
+                displayMessage(`Erro ao apagar utilizador: ${errorText}`, 'error');
+            }
+        } catch (error) {
+            displayMessage('Erro de rede ao apagar utilizador.', 'error');
+        }
+    }
+
+    async function handleUserFormSubmit(event) {
+        event.preventDefault();
+        userFormMessage.textContent = '';
+
+        const userId = userForm.elements['user-form-id'].value;
+        const isCreating = !userId;
+
+        const username = userForm.elements['edit-username'].value;
+        const displayName = userForm.elements['edit-display-name'].value;
+        const email1 = userForm.elements['edit-email1'].value;
+        const email2 = userForm.elements['edit-email2'].value;
+        const password = userForm.elements['edit-password'].value;
+
+        if (isCreating && (!username || !password)) {
+            userFormMessage.textContent = 'Nome de utilizador e senha são obrigatórios para criar.';
+            return;
+        }
+
+        const phoneInputs = document.querySelectorAll('#phone-inputs-container .phone-input');
+        const phoneNumbers = Array.from(phoneInputs).map(input => input.value.trim()).filter(value => value);
+
+        const payload = {
+            username: userForm.elements['edit-username'].disabled ? undefined : username,
+            display_name: displayName, email1: email1, email2: email2, phone_numbers: phoneNumbers
+        };
+        if (password) { payload.password = password; }
+
+        // Usa POST para criar e também para atualizar, evitando proxies que bloqueiam PUT
+        const method = 'POST';
+        const url = isCreating ? `${PROXY_URL}/api/admin/users` : `${PROXY_URL}/api/admin/users/${userId}`;
+
+        try {
+            const response = await fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), credentials: 'include' });
+            if (response.ok) {
+                closeUserFormModal();
+                displayMessage(`Utilizador ${isCreating ? 'criado' : 'atualizado'} com sucesso!`, 'success');
+                if (window.location.pathname === '/users') { // Se estiver na página de usuários, recarrega a lista
+                    await showUsersPanel();
+                } else if (window.location.pathname === '/profile') { // Se estiver na página de perfil, recarrega os dados do usuário logado
+                    await initializeLayout(initializeProfilePage); // Re-inicializa a página de perfil para atualizar os dados
+                }
+            } else {
+                const errorText = await response.text();
+                userFormMessage.textContent = errorText;
+            }
+        } catch (error) {
+            userFormMessage.textContent = `Erro de rede ao ${isCreating ? 'criar' : 'atualizar'} o utilizador.`;
+        }
+    }
+    // Expõe handler de submit para páginas que anexam o listener (users.html, profile.html)
+    window.handleUserFormSubmit = handleUserFormSubmit;
+</script>
+{% block page_scripts %}{% endblock %}
+{% endblock %}

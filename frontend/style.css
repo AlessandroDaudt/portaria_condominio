@@ -1,0 +1,202 @@
+/* Estilos Gerais */
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    margin: 0;
+    background-color: #f4f7f6;
+    color: #333;
+}
+
+header {
+    background-color: #0056b3;
+    color: white;
+    padding: 1rem;
+    text-align: center;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+main {
+    padding: 1rem;
+}
+
+.painel {
+    background-color: white;
+    border-radius: 8px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    margin-bottom: 1.5rem;
+    padding: 1.5rem;
+}
+
+h2 {
+    margin-top: 0;
+    color: #0056b3;
+    border-bottom: 2px solid #e9ecef;
+    padding-bottom: 0.5rem;
+}
+
+/* Título mobile (aparece somente em dispositivos móveis) */
+.mobile-title { display: none; }
+
+/* Layout em Grid para Câmeras e Controles (A MÁGICA DA RESPONSIVIDADE) */
+.grid-container {
+    display: grid;
+    /* Cria colunas que se ajustam ao tamanho, com no mínimo 280px de largura */
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1rem;
+}
+
+/* Estilo dos Itens */
+.camera-item, .controle-item {
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    padding: 0.75rem;
+    text-align: center;
+    background-color: #fafafa;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.camera-item .placeholder {
+    width: 100%;
+    height: 180px;
+    background-color: #333;
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    margin-top: 1rem;
+    font-size: 0.9rem;
+}
+
+h3 {
+    margin: 0;
+}
+
+button {
+    background-color: #28a745;
+    color: white;
+    border: none;
+    padding: 14px 22px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 1.05rem;
+    font-weight: bold;
+    transition: background-color 0.2s;
+    margin-top: 1rem;
+}
+
+button:hover {
+    background-color: #218838;
+}
+
+/* Botões otimizados (base unificada para anchors e buttons) */
+.gate-btn {
+    background-color: #28a745;
+    color: white;
+    border: none;
+    padding: 14px 22px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 1.05rem;
+    font-weight: bold;
+    display: block;
+    text-align: center;
+    width: 100%;
+    margin: 0;
+    text-decoration: none;
+}
+.gate-btn:hover { background-color: #218838; color: #fff; }
+/* Anchors mantêm texto sem sublinhado */
+a.gate-btn { text-decoration: none; color: #fff; }
+/* Variante inline para não ocupar 100% da largura */
+.gate-btn.inline { width: auto; display: inline-block; }
+
+/* Tornar o botão de sair vermelho, mantendo tamanho/estilo */
+#settings-logout { background-color: #dc2626 !important; color: #fff !important; }
+#settings-logout:hover { background-color: #b91c1c !important; }
+
+/* Grelha dos portões: mais compacta, responsiva */
+#portas-container.grid-container {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+@media (max-width: 768px) {
+  /* Exibe o header (engrenagem) também no mobile */
+  header { display: flex; }
+  #cameras-section > h2, #gates-section > h2 { display: none; }
+  /* Console visível e compacto no mobile */
+  #console-section { display: block; }
+  #console-output { max-height: 100px; font-size: 0.85rem; }
+  .mobile-title {
+    display: block;
+    text-align: center;
+    color: #0056b3;
+    font-weight: 700;
+    padding: 8px 0 4px;
+  }
+  main { padding: 0.5rem; }
+  .painel { padding: 0.5rem; margin-bottom: 0.5rem; }
+  .grid-container { gap: 0.5rem; }
+  .camera-item, .controle-item { padding: 0.5rem; }
+  .camera-item img { height: 120px; }
+  #portas-container.grid-container { grid-template-columns: repeat(2, 1fr); }
+  #cameras-container.grid-container { grid-template-columns: repeat(2, 1fr); }
+  .gate-btn { font-size: 0.95rem; padding: 12px; }
+}
+
+/* Botão de recarregar câmeras (apenas mobile) */
+.mobile-reload { display: none; }
+@media (max-width: 768px) {
+  .mobile-reload { display: block; padding: 0 0.5rem 0.75rem; }
+  .mobile-reload .gate-btn { width: 100%; }
+}
+
+/* Console de mensagens */
+.console {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    background: #0f172a;
+    color: #e2e8f0;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    padding: 10px;
+    max-height: 220px;
+    overflow-y: auto;
+}
+.console .log { margin: 2px 0; font-size: 0.92rem; }
+.console .log.info { color: #93c5fd; }
+.console .log.success { color: #22c55e; }
+.console .log.error { color: #f87171; }
+
+/* Dropdown e links do menu administrativo */
+#admin-menu a { display:block; color:#e2e8f0; text-decoration:none; padding:8px 10px; border-radius:6px; font-size:14px; }
+#admin-menu a:hover { background:#1f2937; }
+#admin-menu .separator { height:1px; background:#1f2937; margin:6px 0; }
+/* Garantir que o dropdown do admin fique acima de outros elementos */
+#admin-menu { z-index: 2000 !important; }
+
+/* Overlay de foco da câmera (mobile) */
+.camera-overlay {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    display: none;
+    z-index: 9999;
+    color: #e2e8f0;
+    touch-action: pan-y;
+}
+.camera-overlay.active { display: flex; flex-direction: column; }
+.camera-overlay .overlay-top { padding: 8px; }
+.camera-overlay .overlay-body { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.camera-overlay .overlay-body img { width: 100%; height: 100%; object-fit: contain; }
+.camera-overlay .overlay-bottom { padding: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+
+@media (min-width: 769px) {
+  /* Overlay não utilizado em desktop por padrão */
+  .camera-overlay { display: none !important; }
+}
+a.action-buttons, .action-buttons { display: flex; gap: 8px; }
+.action-buttons .gate-btn { flex: 1; width: auto; display: inline-block; }
+/* Botão de ação perigosa (apagar) */
+.btn-danger { background-color: #dc2626 !important; }
+.btn-danger:hover { background-color: #b91c1c !important; }

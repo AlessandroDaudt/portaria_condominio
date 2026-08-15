@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login - Portaria</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .login-card { max-width: 380px; margin: 40px auto; background: #fff; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,.1); padding: 24px; }
+    .login-card h2 { margin-top: 0; color: #0056b3; }
+    .login-card label { display: block; font-weight: 600; margin: 12px 0 6px; }
+    .login-card input[type="text"], .login-card input[type="password"] { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; }
+    .login-card .actions { margin-top: 16px; display: flex; align-items: center; justify-content: space-between; }
+  </style>
+  <script src="/script.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const form = document.getElementById('login-form');
+      form.addEventListener('submit', window._loginFormHandler);
+      // Se já estiver logado, redireciona para a raiz
+      fetch('/api/session-data', { credentials: 'include' }).then(r => { if (r.ok) location.href = '/'; }).catch(()=>{});
+    });
+  </script>
+  </head>
+<body>
+  <header>
+    <h1>Portaria - Login</h1>
+  </header>
+  <main>
+    <div class="login-card">
+      <h2>Acessar</h2>
+      <form id="login-form">
+        <label for="username">Usuário</label>
+        <input id="username" name="username" type="text" autocomplete="username" required>
+        <label for="password">Senha</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <div class="actions">
+          <label><input type="checkbox" name="remember"> Lembrar senha</label>
+          <button type="submit">Entrar</button>
+        </div>
+      </form>
+      <div id="login-message" style="margin-top:10px; font-weight:600; color:#b91c1c;"></div>
+    </div>
+  </main>
+</body>
+</html>

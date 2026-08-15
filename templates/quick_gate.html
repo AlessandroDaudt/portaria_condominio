@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#06b6d4" />
+  <title>Atalho Portão {{ channel }}</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
+  <style>
+    body { background:#111827; color:#e5e7eb; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin:0; }
+    .card { max-width: 520px; margin: 24px auto; background:#1f2937; border:1px solid #374151; border-radius:16px; padding:20px; }
+    .btn { background:#06b6d4; color:#0b1020; border:none; padding:14px 18px; border-radius:12px; font-weight:600; cursor:pointer; width:100%; }
+    .btn:disabled { opacity:.6; cursor:not-allowed; }
+    .muted { color:#94a3b8; font-size: 13px; }
+    .status { margin-top: 12px; min-height: 24px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 style="margin:0 0 8px 0;">Atalho: Abrir Portão {{ channel }}</h1>
+    <p class="muted">Toque no botão para acionar rapidamente.</p>
+    <button id="go" class="btn">Abrir Portão {{ channel }}</button>
+    <div id="status" class="status"></div>
+    <p class="muted" style="margin-top:16px;">
+      Dica: No Android (Chrome), pressione e segure o ícone do app para ver o atalho "Abrir Portão 2" e fixe-o na tela inicial. No iOS, adicione esta página à Tela de Início.
+    </p>
+  </div>
+  <script>
+    const csrfToken = {{ csrf_token|tojson|safe }};
+    const channel = {{ channel|tojson|safe }};
+    const btn = document.getElementById('go');
+    const statusEl = document.getElementById('status');
+
+    async function triggerGate() {
+      btn.disabled = true;
+      statusEl.textContent = 'Enviando comando...';
+      try {
+        const res = await fetch(`/gate/${channel}`, {
+          method: 'POST',
+          headers: { 'X-CSRF-Token': csrfToken },
+          credentials: 'include'
+        });
+        if (res.ok) {
+          statusEl.textContent = 'Comando enviado com sucesso!';
+        } else {
+          const txt = await res.text();
+          statusEl.textContent = `Falha: ${txt}`;
+        }
+      } catch (e) {
+        statusEl.textContent = 'Erro de rede ao enviar comando.';
+      } finally {
+        setTimeout(() => { btn.disabled = false; }, 1500);
+      }
+    }
+
+    btn.addEventListener('click', triggerGate);
+
+    // Auto-acionar quando vier de atalho (parâmetro ?source=shortcut)
+    if (new URLSearchParams(location.search).get('source') === 'shortcut') {
+      setTimeout(() => triggerGate(), 300);
+    }
+  </script>
+</body>
+</html>
+

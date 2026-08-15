@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gerenciar Utilizadores</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+    <h1 style="margin:0;">Gerenciar Utilizadores</h1>
+    <div id="admin-nav" style="position:relative;">
+      <button id="admin-menu-btn" aria-label="menu" style="background:#334155; border:none; color:#e2e8f0; padding:8px; border-radius:999px; cursor:pointer;">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 8 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.6 15a1.65 1.65 0 0 0-1.51-1H2a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 3.6 8a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 8 3.6a1.65 1.65 0 0 0 1-1.51V2a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.4 8c.36 0 .7.07 1 .2H21a2 2 0 1 1 0 4h-.09c-.62 0-1.17.25-1.51 1z"></path></svg>
+      </button>
+      <div id="admin-menu" style="position:absolute; right:0; top:40px; background:#0f172a; border:1px solid #1f2937; border-radius:8px; padding:6px; display:none; min-width:220px; z-index:100;">
+        <div id="admin-menu-items"></div>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="painel">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+        <h2 style="margin:0;">Lista</h2>
+        <div>
+          <button id="create-user-btn" class="gate-btn inline">Criar Utilizador</button>
+          <a href="/" class="gate-btn inline" style="margin-left:8px;">Voltar</a>
+        </div>
+      </div>
+      <div id="users-table-container"></div>
+    </section>
+    <section id="user-editor" class="painel" style="display:none;">
+      <h2 style="margin-top:0;">Editor</h2>
+      <form id="user-form">
+        <input type="hidden" name="id">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div>
+            <label>Login</label>
+            <input type="text" name="username" required style="width:100%; padding:8px; border:1px solid #ddd; border-radius:6px;">
+          </div>
+          <div>
+            <label>Nome de Exibição</label>
+            <input type="text" name="display_name" style="width:100%; padding:8px; border:1px solid #ddd; border-radius:6px;">
+          </div>
+          <div>
+            <label>Email Principal</label>
+            <input type="email" name="email1" style="width:100%; padding:8px; border:1px solid #ddd; border-radius:6px;">
+          </div>
+          <div>
+            <label>Email Secundário</label>
+            <input type="email" name="email2" style="width:100%; padding:8px; border:1px solid #ddd; border-radius:6px;">
+          </div>
+          <div>
+            <label>Nova Senha (opcional)</label>
+            <input type="password" name="password" style="width:100%; padding:8px; border:1px solid #ddd; border-radius:6px;">
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <label>Telefones</label>
+          <div id="user-phones"></div>
+          <button type="button" id="add-phone-btn" class="gate-btn inline">Adicionar Telefone</button>
+        </div>
+        <div style="margin-top:16px;">
+          <button type="submit">Salvar</button>
+        </div>
+      </form>
+    </section>
+  </main>
+  <script src="/script.js"></script>
+  <script>window._usersPageInit && window._usersPageInit();</script>
+  </body>
+  </html>

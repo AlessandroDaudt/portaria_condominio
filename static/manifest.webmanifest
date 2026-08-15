@@ -1,0 +1,32 @@
+{
+  "name": "Controle de Portaria",
+  "short_name": "Portaria",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111827",
+  "theme_color": "#06b6d4",
+  "shortcuts": [
+    {
+      "name": "Abrir Portão 2",
+      "short_name": "Portão 2",
+      "description": "Acionar rapidamente o portão 2",
+      "url": "/quick/gate/2?source=shortcut",
+      "icons": [
+        {
+          "src": "/static/icons/icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "src": "/static/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

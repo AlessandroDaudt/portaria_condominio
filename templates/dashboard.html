@@ -1,0 +1,165 @@
+{% extends "layout.html" %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block page_content %}
+<div id="main-content" class="mt-6">
+    <!-- Layout para Mobile (visível até lg) -->
+    <div id="mobile-layout" class="lg:hidden space-y-6">
+        <div class="bg-gray-700 p-6 rounded-lg">
+            <h2 class="text-xl font-semibold text-center mb-4">Acionamentos</h2>
+            <div id="mobile-gate-controls" class="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl mx-auto"></div>
+        </div>
+        <div id="mobile-camera-grid" class="grid grid-cols-1 gap-4"></div>
+    </div>
+
+    <!-- Layout para Desktop (visível a partir de lg) -->
+    <div id="desktop-layout" class="hidden lg:block">
+        <div id="desktop-camera-grid" class="grid grid-cols-2 gap-6"></div>
+        <div class="bg-gray-700 p-6 rounded-lg mt-6">
+            <h2 class="text-xl font-semibold text-center mb-4">Acionamentos</h2>
+            <div id="desktop-gate-controls" class="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl mx-auto"></div>
+        </div>
+    </div>
+    
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const cameraControllers = [];
+
+    class CameraController {
+        constructor(channel, prefix = '') {
+            this.channel = channel;
+            this.prefix = prefix;
+            this.imgElement = document.getElementById(`${this.prefix}video-feed-${this.channel}`);
+            this.overlayElement = document.getElementById(`${this.prefix}overlay-${this.channel}`);
+            this.reconnectBtn = document.getElementById(`${this.prefix}reconnect-btn-${this.channel}`);
+            this.intervalId = null;
+            if (this.reconnectBtn) this.reconnectBtn.addEventListener('click', () => this.start());
+            if (this.imgElement) this.imgElement.addEventListener('error', () => this.handleError());
+        }
+        start() {
+            if (!this.imgElement) return;
+            this.imgElement.src = `https://placehold.co/1280x720/000000/FFFFFF?text=Conectando...`;
+            displayMessage(`Conectando Câmera ${this.channel}...`, 'info');
+            if (this.overlayElement) this.overlayElement.classList.remove('visible');
+            if (this.intervalId) clearInterval(this.intervalId);
+            this.updateImage();
+            this.intervalId = setInterval(() => this.updateImage(), 1000);
+        }
+        stop() {
+            if (this.intervalId) clearInterval(this.intervalId);
+            this.intervalId = null;
+            if (this.imgElement) this.imgElement.removeAttribute('src');
+        }
+        updateImage() {
+            if (!this.imgElement) return;
+            const timestamp = Date.now();
+            this.imgElement.src = `${PROXY_URL}/camera/${this.channel}?t=${timestamp}`;
+        }
+        handleError() {
+            this.stop();
+            if (this.imgElement) {
+                this.imgElement.src = `https://placehold.co/1280x720/000000/FFFFFF?text=Erro+C%C3%A2mera+${this.channel}`;
+            }
+            displayMessage(`Falha na Câmera ${this.channel}.`, 'error');
+            if (this.overlayElement) this.overlayElement.classList.add('visible');
+        }
+    }
+
+    function generateCamHtml(cam, prefix = '') {
+        return `
+            <div class="bg-gray-700 p-4 rounded-lg flex flex-col items-center justify-center">
+                <h3 class="text-lg font-semibold mb-2">${cam.name}</h3>
+                <div class="w-full aspect-video bg-black rounded-md overflow-hidden relative">
+                    <img id="${prefix}video-feed-${cam.id}" src="https://placehold.co/1280x720/000000/FFFFFF?text=Carregando..." alt="[Imagem da ${cam.name}]" class="w-full h-full object-cover" crossorigin="use-credentials">
+                    <div id="${prefix}overlay-${cam.id}" class="camera-overlay">
+                        <button id="${prefix}reconnect-btn-${cam.id}" class="bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-1 px-3 rounded-md text-sm">Reconectar</button>
+                    </div>
+                </div>
+            </div>`;
+    }
+
+    function generateGateHtml(gate, prefix = '') {
+        const icon = gate.id % 2 !== 0
+          ? `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-3" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd" /></svg>`
+          : `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" /></svg>`;
+        return `
+            <button id="${prefix}gate-btn-${gate.id}" class="w-full bg-${gate.color}-600 hover:bg-${gate.color}-700 text-white font-bold py-4 px-6 rounded-lg text-lg shadow-lg transition-transform transform hover:scale-105">
+                <span class="flex items-center justify-center">${icon} Abrir ${gate.name || `Portão ${gate.id}`}</span>
+            </button>`;
+    }
+
+    async function openGate(channel, gateName) {
+        displayMessage(`Acionando portão de ${gateName}...`, 'info');
+        try {
+            const response = await fetch(`${PROXY_URL}/gate/${channel}`, {
+                method: 'POST',
+                headers: { 'X-CSRF-Token': CSRF_TOKEN },
+                credentials: 'include'
+            });
+            if (response.ok) {
+                displayMessage(`Comando para abrir portão de ${gateName} enviado!`, 'success');
+            } else {
+                const errorText = await response.text();
+                displayMessage(`Falha ao acionar portão de ${gateName}: ${errorText}`, 'error');
+            }
+        } catch (error) {
+            displayMessage(`Erro de rede. Não foi possível contactar o servidor para abrir o portão.`, 'error');
+        }
+    }
+
+    function buildUI(userData) {
+        const mobileCameraGrid = document.getElementById('mobile-camera-grid');
+        const mobileGateControls = document.getElementById('mobile-gate-controls');
+        const desktopCameraGrid = document.getElementById('desktop-camera-grid');
+        const desktopGateControls = document.getElementById('desktop-gate-controls');
+
+        [mobileCameraGrid, mobileGateControls, desktopCameraGrid, desktopGateControls].forEach(c => c.innerHTML = '');
+
+        // Layout original: primeiras 4 câmeras
+        const cams = userData.cameras.slice(0, 4);
+
+        // Render câmeras
+        cams.forEach(cam => {
+            desktopCameraGrid.innerHTML += generateCamHtml(cam, 'desktop-');
+            mobileCameraGrid.innerHTML += generateCamHtml(cam, 'mobile-');
+        });
+
+        // Render botões
+        userData.gates.forEach(gate => {
+            desktopGateControls.innerHTML += generateGateHtml(gate, 'desktop-');
+            mobileGateControls.innerHTML += generateGateHtml(gate, 'mobile-');
+        });
+
+        // Controladores e início
+        cams.forEach(cam => {
+            cameraControllers.push(new CameraController(cam.id, 'desktop-'));
+            cameraControllers.push(new CameraController(cam.id, 'mobile-'));
+        });
+        cameraControllers.forEach(c => c.start());
+
+        // Eventos dos botões
+        userData.gates.forEach(gate => {
+            const id = gate.id;
+            const name = gate.name || `Portão ${id}`;
+            const desktopBtn = document.getElementById(`desktop-gate-btn-${id}`);
+            const mobileBtn = document.getElementById(`mobile-gate-btn-${id}`);
+            if (desktopBtn) desktopBtn.addEventListener('click', () => openGate(id, name));
+            if (mobileBtn) mobileBtn.addEventListener('click', () => openGate(id, name));
+        });
+    }
+
+    function initializeDashboardPage(userData) {
+        buildUI(userData);
+    }
+
+    // Inicia o processo
+    initializeLayout(initializeDashboardPage);
+});
+</script>
+{% endblock %}
+

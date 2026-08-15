@@ -1,0 +1,36 @@
+{% extends "layout.html" %}
+
+{% block title %}Meu Perfil{% endblock %}
+
+{% block page_content %}
+<div id="user-profile-panel" class="bg-gray-700 p-6 rounded-lg mt-6">
+    <div class="flex justify-between items-center mb-4">
+        <h2 class="text-xl font-semibold">Meu Perfil</h2>
+        <a href="/dashboard" class="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg">Voltar ao Dashboard</a>
+    </div>
+    <p class="text-gray-400">Carregando dados do perfil...</p>
+    <button id="edit-my-profile-btn" class="mt-4 bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2 px-4 rounded-lg">Editar Meu Perfil</button>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const userProfilePanel = document.getElementById('user-profile-panel');
+    const editMyProfileBtn = document.getElementById('edit-my-profile-btn');
+
+    function initializeProfilePage(userData) {
+        userProfilePanel.innerHTML = `<p class="text-gray-300">Nome de Login: <span class="font-bold">${userData.username}</span></p>
+                                      <p class="text-gray-300">Nome de Exibição: <span class="font-bold">${userData.display_name}</span></p>
+                                      <p class="text-gray-300">Email Principal: <span class="font-bold">${userData.email1 || '-'}</span></p>
+                                      <p class="text-gray-300">Email Secundário: <span class="font-bold">${userData.email2 || '-'}</span></p>
+                                      <p class="text-gray-300">Telefones: <span class="font-bold">${userData.phone_numbers.join(', ') || '-'}</span></p>
+                                      <button id="edit-my-profile-btn" class="mt-4 bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2 px-4 rounded-lg">Editar Meu Perfil</button>`;
+        document.getElementById('edit-my-profile-btn').addEventListener('click', () => openUserModal('user_edit', userData.user_id));
+        userForm.addEventListener('submit', handleUserFormSubmit); // Listener para o formulário do modal
+    }
+
+    initializeLayout(initializeProfilePage); // Inicializa o layout e depois carrega os dados do perfil
+});
+</script>
+{% endblock %}

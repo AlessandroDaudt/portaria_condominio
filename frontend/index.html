@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Painel de Controle</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    /* Habilitar overlay de zoom também para PCs (>= 769px) */
+    @media (min-width: 769px) {
+      .camera-overlay.active { display: flex !important; }
+    }
+  </style>
+</head>
+<body>
+  <header style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+    <h1 style="margin:0;">Painel de Controle do Condomínio</h1>
+    <div id="admin-nav" style="position:relative;">
+      <button id="admin-menu-btn" aria-label="menu" style="background:#334155; border:none; color:#e2e8f0; padding:8px; border-radius:999px; cursor:pointer;">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 8 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.6 15a1.65 1.65 0 0 0-1.51-1H2a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 3.6 8a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 8 3.6a1.65 1.65 0 0 0 1-1.51V2a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.4 8c.36 0 .7.07 1 .2H21a2 2 0 1 1 0 4h-.09c-.62 0-1.17.25-1.51 1z"></path></svg>
+      </button>
+      <div id="admin-menu" style="position:absolute; right:0; top:40px; background:#0f172a; border:1px solid #1f2937; border-radius:8px; padding:6px; display:none; min-width:220px; z-index:100;">
+        <div id="admin-menu-items"></div>
+      </div>
+    </div>
+  </header>
+  <div id="mobile-title" class="mobile-title">Portaria Condominio Mirante do vale</div>
+  <main>
+    <section class="painel" id="cameras-section">
+      <h2>Câmeras de Segurança</h2>
+      <div id="cameras-container" class="grid-container">
+        <p>Carregando câmeras...</p>
+      </div>
+    </section>
+
+    <section class="painel" id="gates-section">
+      <h2>Controle de Acesso</h2>
+      <div id="portas-container" class="grid-container"></div>
+    </section>
+
+    <section class="painel" id="console-section">
+      <h2>Console</h2>
+      <div id="console-output" class="console" aria-live="polite" aria-atomic="false"></div>
+    </section>
+
+    <div id="mobile-reload" class="mobile-reload">
+      <button id="reload-cameras-btn" class="gate-btn">Recarregar câmeras</button>
+    </div>
+  </main>
+
+  <!-- Overlay de foco da câmera (mobile) -->
+  <div id="camera-overlay" class="camera-overlay" aria-hidden="true">
+    <div class="overlay-top">
+      <div id="overlay-gates-container" class="grid-container"></div>
+    </div>
+    <div class="overlay-body">
+      <img id="overlay-camera-img" alt="Câmera" />
+    </div>
+    <div class="overlay-bottom">
+      <button id="overlay-back-btn" class="gate-btn">Voltar</button>
+    </div>
+  </div>
+
+  <script src="/script.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+      // carrega sessão e depois constrói o menu
+      await carregarSessaoOuRedirecionar();
+      buildAdminMenu();
+    });
+  </script>
+</body>
+</html>

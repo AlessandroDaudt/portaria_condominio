@@ -1,0 +1,290 @@
+Resumo da Especificação da API HTTP V3.59 - Intelbras
+
+Este documento resume os principais métodos e modelos de configuração da API HTTP V3.59 da Intelbras, com base no arquivo de especificação fornecido.
+
+---
+Visão Geral dos Métodos Principais
+---
+- **cgi-bin/configManager.cgi**: Método genérico para gerenciar configurações.
+  - `action=getConfig`: Obtém uma configuração específica pelo nome.
+  - `action=setConfig`: Define uma ou mais configurações.
+  - `action=addConfig`: Adiciona uma configuração.
+  - `action=removeConfig`: Remove um parâmetro de configuração.
+  - `action=restore`: Restaura configurações específicas para o padrão.
+
+- **cgi-bin/mediaFileFind.cgi**: Usado para localizar arquivos de mídia (gravações).
+  - `action=factory.create`: Cria uma sessão de busca.
+  - `action=findFile`: Inicia a busca com base em critérios (canal, tempo, tipo de evento).
+  - `action=findNextFile`: Obtém os resultados da busca.
+  - `action=close` / `action=destroy`: Encerra a sessão de busca.
+
+- **cgi-bin/eventManager.cgi**: Gerencia a subscrição de eventos do sistema.
+  - `action=attach`: Subscreve para receber notificações de eventos em tempo real.
+  - `action=getEventIndexes`: Obtém os canais onde um determinado evento ocorreu.
+
+---
+Lista de Métodos e Modelos (Config)
+---
+
+**4. APIs Gerais**
+  - **4.1 APIs de RTSP**
+    - MÉTODO: 4.1.1 Get Real-Time Stream
+    - MÉTODO: 4.1.2 Get Playback Stream
+    - MÉTODO: 4.1.3 Get File Stream
+    - MÉTODO: 4.1.4 Get MJPG Stream
+    - MÉTODO: 4.1.5 Create RTSP Pull and Authentication Token
+  - **4.2 Configure Manager**
+    - MÉTODO: 4.2.1 Get and Set Configure
+    - MÉTODO: 4.2.2 Add and Remove Configure
+    - MÉTODO: 4.2.3 Restore the Config
+    - MÉTODO: 4.2.4 Restore except the Config
+  - **4.3 Áudio**
+    - MÉTODO: 4.3.1 Get Audio Input Channel Numbers
+    - MÉTODO: 4.3.2 Get Audio Output Channel Numbers
+    - MÉTODO: 4.3.3 Post Audio Stream
+    - MÉTODO: 4.3.4 Get Audio Stream
+    - MODELO (Config): 4.3.5 [Config] Volume Control
+    - MÉTODO: 4.3.6 Getting the Analysis Configurations of the Specified Audio Channel
+    - MÉTODO: 4.3.7 Setting the Analysis Configuration of the Specified Audio Channel
+    - MODELO (Config): 4.3.10 AudioAnalyseRule Config
+    - MODELO (Config): 4.3.11 AudioAnalyseModule Config
+    - MÉTODO: 4.3.12 Play the Specified Audio in the Device
+  - **4.4 Snapshot**
+    - MODELO (Config): 4.4.1 [Config] Snap
+    - MÉTODO: 4.4.2 Get a Snapshot
+    - MÉTODO: 4.4.3 Subscribe to Snapshot
+  - **4.5 Atributos de Vídeo**
+    - MÉTODO: 4.5.1 Get Max Extra Stream Numbers
+    - MÉTODO: 4.5.2 Get Encode Capability
+    - MÉTODO: 4.5.3 Get Encode Config Capability
+    - MODELO (Config): 4.5.4 [Config] Encode of Media
+    - MODELO (Config): 4.5.5 [Config] Encode of Region Interested
+    - MODELO (Config): 4.5.6 [Config] Channel Title
+    - MÉTODO: 4.5.7 Get Video Input Channels Device Supported
+    - MÉTODO: 4.5.8 Get Video Output Channels Device Supported
+    - MÉTODO: 4.5.9 Get Max Remote Input Channels
+    - MODELO (Config): 4.5.10 [Config] Video Standard
+    - MODELO (Config): 4.5.11 [Config] Video Widget
+    - MÉTODO: 4.5.12 Get Video Input Capability
+    - MÉTODO: 4.5.13 Get Coordinates of Current Window
+    - MÉTODO: 4.5.14 Set Coordinates of Current Window
+    - MODELO (Config): 4.5.15 [Config] Video Out
+    - MODELO (Config): 4.5.16 [Config] Smart Encode
+    - MÉTODO: 4.5.17 Get Decoder Caps
+    - MODELO (Config): 4.5.18 [Config] PrivacyMasking
+    - MÉTODO: 4.5.19 Get Privacy Masking
+    - MÉTODO: 4.5.20 Set Privacy Masking
+    - MÉTODO: 4.5.25 [Config] Motion Detection Settings
+    - MÉTODO: 4.5.29 Get Intrinsics
+  - **4.6 Sistema**
+    - MODELO (Config): 4.6.1 [Config] General
+    - MÉTODO: 4.6.2 Get Current Time
+    - MÉTODO: 4.6.3 Set Current Time
+    - MODELO (Config): 4.6.4 [Config] Locales
+    - MODELO (Config): 4.6.5 [Config] Holiday Management
+    - MODELO (Config): 4.6.7 [Config] Language
+    - MÉTODO: 4.6.8 Get Device Type
+    - MÉTODO: 4.6.10 Get Serial Number of Device
+    - MÉTODO: 4.6.12 Get System Information
+    - MÉTODO: 4.6.16 Get Version of HTTP API
+    - MODELO (Config): 4.6.18 [Config] Auto Maintain
+    - MÉTODO: 4.6.19 Reboot
+    - MÉTODO: 4.6.20 Shutdown
+    - MÉTODO: 4.6.21 Factory Reset
+    - MÉTODO: 4.6.23 Add Camera to Specified Channel
+    - MÉTODO: 4.6.27 Get Complete Machine Version
+    - MÉTODO: 4.6.31 Export Cert
+    - MÉTODO: 4.6.32 Import Cert
+  - **4.7 Gerenciamento de Usuários**
+    - MÉTODO: 4.7.1 Get Information of a Particular User
+    - MÉTODO: 4.7.2 Get Information of All Users
+    - MÉTODO: 4.7.6 Add a New User
+    - MÉTODO: 4.7.7 Delete a User
+    - MÉTODO: 4.7.9 Modify User's Password
+    - MODELO (Config): 4.7.11 [Config] User Login Authentication Policy
+  - **4.8 Rede**
+    - MÉTODO: 4.8.1 Get Network Interfaces
+    - MODELO (Config): 4.8.2 [Config] Client Access Filter
+    - MODELO (Config): 4.8.3 [Config] Network Basic Config
+    - MODELO (Config): 4.8.4 [Config] PPPoE
+    - MODELO (Config): 4.8.5 [Config] DDNS
+    - MODELO (Config): 4.8.6 [Config] Email
+    - MODELO (Config): 4.8.9 [Config] UPnP
+    - MODELO (Config): 4.8.11 [Config] NTP
+    - MODELO (Config): 4.8.12 [Config] RTSP
+    - MODELO (Config): 4.8.13 [Config] Alarm Server
+    - MODELO (Config): 4.8.15 [Config] SSHD Config
+  - **4.9 Eventos**
+    - MODELO (DataType): 4.9.1 [DataType] Event Handler
+    - MODELO (Config): 4.9.2 [Config] Alarm Event
+    - MODELO (Config): 4.9.3 [Config] Alarm Out
+    - MÉTODO: 4.9.17 Subscribe to Event Message
+    - MÉTODO: 4.9.21 Get Supported Events
+  - **4.10 Gravação**
+    - MODELO (Config): 4.10.2 [Config] Record Config
+    - MODELO (Config): 4.10.3 [Config] Record Mode
+    - MÉTODO: 4.10.5 Find Media Files
+    - MÉTODO: 4.10.6 Find media files with Face Detection info
+    - MÉTODO: 4.10.7 Find media files with Face Recognition info
+    - MÉTODO: 4.10.9 Find media files with TrafficCar info
+    - MÉTODO: 4.10.13 Download Media File with the File Name
+    - MÉTODO: 4.10.14 Download Media File between Times
+  - **4.11 Log**
+    - MÉTODO: 4.11.1 Find Logs
+    - MÉTODO: 4.11.2 Clear All the Logs
+  - **4.12 Upgrader**
+    - MÉTODO: 4.12.1 Strat to Upgrade
+    - MÉTODO: 4.12.2 Get Upgrade State
+    - MÉTODO: 4.12.5 Checking Cloud Update Version
+  - **4.13 Http Uploading**
+    - MODELO (Config): 4.13.1 [Config] Active Image and Event Uploading
+    - MODELO (Config): 4.13.3 [Config] Active Event Uploading
+
+**5. APIs de Câmera**
+  - **5.1 Imagem**
+    - MODELO (Config): 5.1.1 [Config] Brightness, Contrast and Saturation
+    - MODELO (Config): 5.1.2 [Config] Sharpness
+    - MODELO (Config): 5.1.3 [Config] Flip, Mirror and Rotate90
+  - **5.2 Exposição**
+    - MODELO (Config): 5.2.1 [Config] Exposure Config
+  - **5.3 Backlight**
+    - MODELO (Config): 5.3.1 [Config] Backlight Config
+  - **5.4 White Balance**
+    - MODELO (Config): 5.4.1 [Config] White Balance Config
+  - **5.5 Dia-Noite**
+    - MODELO (Config): 5.5.1 [Config] Day-Night Config
+  - **5.6 Zoom e Foco**
+    - MÉTODO: 5.6.1 Adjust Focus
+    - MÉTODO: 5.6.3 Auto Focus
+    - MODELO (Config): 5.6.6 [Config] Zoom Config
+    - MODELO (Config): 5.6.7 [Config] Focus Config
+  - **5.7 Iluminação**
+    - MODELO (Config): 5.7.1 [Config] Lighting Config
+  - **5.8 Opções de Vídeo**
+    - MODELO (Config): 5.8.2 [Config] Video in Options Config
+
+**6. APIs de Armazenamento**
+  - **6.1 Dispositivos de Armazenamento**
+    - MÉTODO: 6.1.1 Get Hard Disk Information
+    - MÉTODO: 6.1.5 Format Camera SD-Card
+  - **6.2 NAS**
+    - MODELO (Config): 6.2.1 [Config] NAS Information
+  - **6.3 Ponto de Armazenamento**
+    - MODELO (Config): 6.3.1 [Config] Record Storage Point
+    - MODELO (Config): 6.3.2 [Config] Storage Group
+
+**7. APIs de Display**
+  - **7.1 GUI**
+    - MODELO (Config): 7.1.1 [Config] GUISet
+  - **7.2 Tela Dividida**
+    - MÉTODO: 7.2.1 Split Screen Mode
+  - **7.3 Tour de Monitor**
+    - MODELO (Config): 7.3.1 [Config] Moniter Tour
+
+**8. APIs de Comunicação**
+  - **8.1 PTZ**
+    - MODELO (Config): 8.1.1 [Config] PTZ Config
+    - MÉTODO: 8.1.5 PTZ Control
+    - MÉTODO: 8.1.6 Preset (Add, Remove, Goto)
+    - MÉTODO: 8.1.7 Tour
+    - MÉTODO: 8.1.8 Scan
+    - MÉTODO: 8.1.9 Pattern
+    - MÉTODO: 8.1.10 Pan
+  - **8.6 Alarme PIR**
+    - MODELO (Config): 8.6.1 [Config] Pir Parameter
+  - **8.7 SCADA**
+    - MÉTODO: 8.7.1 Searching for SCADA Attributes
+
+**9. APIs de Análise de Vídeo**
+  - **9.1 Eventos de Análise de Vídeo**
+    - MODELO (Event): 9.1.6 [Event] CrossLine Detection
+    - MODELO (Event): 9.1.7 [Event] CrossRegion Detection
+    - MODELO (Event): 9.1.11 [Event] Smoke Detection
+    - MODELO (Event): 9.1.12 [Event] FireDetection
+  - **9.2 Servidor de Reconhecimento Facial**
+    - MÉTODO: 9.2.1 Create Face Group
+    - MÉTODO: 9.2.3 Delete Face Group
+    - MÉTODO: 9.2.7 Add Person
+    - MÉTODO: 9.2.9 Delete Person
+    - MÉTODO: 9.2.10 Find Person
+    - MÉTODO: 9.2.13 Find Person by Picture
+  - **9.3 Contagem de Pessoas**
+    - MÉTODO: 9.3.1 Get Summary
+    - MÉTODO: 9.3.2 Query the Count of People
+    - MÉTODO: 9.3.4 Subscribe the People Count Information
+  - **9.4 Mapa de Calor**
+    - MÉTODO: 9.4.1 Get Heat Map Information
+  - **9.6 Análise de Vídeo (Geral)**
+    - MODELO (Config): 9.6.2 [Config] Video Analyse Global
+    - MODELO (Config): 9.6.3 [Config] Video Analyse Rule
+  - **9.8 Detecção Inteligente de Movimento (SMD)**
+    - MODELO (Config): 9.8.1 [Config] SmartMotion Detect
+    - MÉTODO: 9.8.2 Start SMD Data Search
+
+**10. APIs de Tráfego Inteligente**
+  - **10.1 Eventos de Tráfego Inteligente**
+    - MODELO (Event): 10.1.1 [Event] TrafficJunction
+    - MODELO (Event): 10.1.5 [Event] TrafficOverSpeed
+    - MODELO (Event): 10.1.7 [Event] TrafficParking
+  - **10.2 Fluxo de Tráfego**
+    - MÉTODO: 10.2.2 Find Traffic Flow History
+  - **10.3 Registros de Tráfego**
+    - MÉTODO: 10.3.1 Insert Traffic BlockList/AllowList Record
+    - MÉTODO: 10.3.3 Remove Traffic BlockList/AllowList Record
+  - **10.4 Operação de Captura de Tráfego**
+    - MÉTODO: 10.4.4 Manual Snap
+  - **10.5 Estacionamento de Tráfego**
+    - MÉTODO: 10.5.1 Get the Specific Parking Space Status
+
+**11. APIs de Termografia e Radiometria**
+  - **11.1 Gerenciador de Termografia**
+    - MÉTODO: 11.1.1 Get Capability of Thermography
+    - MODELO (Config): 11.1.2 [Config] Thermography Options
+  - **11.2 Radiometria**
+    - MÉTODO: 11.2.1 Get Capability of Radiometry
+    - MODELO (Config): 11.2.2 [Config] Heat Image Thermometry
+    - MÉTODO: 11.2.5 Get Temperature of Particular Point
+    - MÉTODO: 11.2.8 Subscribe Temperature Information
+
+**12. APIs de Controle de Acesso**
+  - **12.1 Controle de Acesso**
+    - MÉTODO: 12.1.1 Open Door
+    - MÉTODO: 12.1.2 Close Door
+    - MÉTODO: 12.1.3 Get Door Status
+    - MODELO (Config): 12.1.12 [Config] Access Control General Setting
+  - **12.3 Conta de Usuário de Acesso (V1)**
+    - MÉTODO: 12.3.1 Add Access User Face
+    - MÉTODO: 12.3.3 Delete Access User Face
+    - MÉTODO: 12.3.6 Add Access User Card and Fingerprint
+  - **12.4 Conta de Usuário de Acesso (V2)**
+    - MÉTODO: 12.4.1 Add Access User
+    - MÉTODO: 12.4.4 Delete Multiple Access Users
+
+**13. APIs de Edifícios Inteligentes**
+  - **13.1 Video Talk**
+    - MÉTODO: 13.1.1 Subscribe Video Talk Status
+    - MÉTODO: 13.1.3 Invite Server on Video Talk
+    - MÉTODO: 13.1.7 Hang Up
+  - **13.3 SIP**
+    - MODELO (Config): 13.3.1 [Config] SIP Configuration
+  - **13.4 Gerenciamento de Banco de Dados de Número de Quarto**
+    - MÉTODO: 13.4.1 Adding Room Number
+    - MÉTODO: 13.4.5 Deleting Records by recno
+
+**14. APIs Personalizadas de DVR**
+  - **14.1 Localizador de Arquivos**
+    - MÉTODO: 14.1.1 Create a File Finder
+  - **14.3 Proteção de Arquivos de Gravação**
+    - MÉTODO: 14.3.1 Add Protection
+    - MÉTODO: 14.3.4 DownloadFile
+
+**15. Outras APIs**
+  - **15.1 Descobrir Dispositivos**
+    - MÉTODO: 15.1.1 Discover Devices on Internet
+  - **15.3 GPS**
+    - MODELO (Config): 15.3.2 [Config] GPS config
+  - **15.5 FishEye**
+    - MODELO (Config): 15.5.2 [Config] FishEye Setting
+  - **15.6 Adaptador de Radar**
+    - MÉTODO: 15.6.1 Get Radar Capability
+    - MÉTODO: 15.6.5 Subscribe Alarm Point Info

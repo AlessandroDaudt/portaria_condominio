@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel de Controle do Portão</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Painel de Controle</h1>
+            <p>Bem-vindo, {{ username }}! <a href="{{ url_for('logout') }}">Sair</a></p>
+        </div>
+
+        <div class="controls">
+            <button id="open-vehicle-gate" class="button button-vehicle">Abrir Portão Veículos</button>
+            <button id="open-pedestrian-gate" class="button button-pedestrian">Abrir Portão Pedestres</button>
+        </div>
+
+        <div id="status-message" class="status-message">Pronto para receber comandos.</div>
+    </div>
+    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+</body>
+</html>

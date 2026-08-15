@@ -1,0 +1,20 @@
+# Normalização de texto para colaboração entre Windows e Linux
+* text=auto eol=lf
+
+*.py text
+*.html text
+*.css text
+*.js text
+*.json text
+*.md text
+*.txt text
+*.conf text
+*.example text
+*.webmanifest text
+
+*.pdf binary
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.ico binary
+*.svg text

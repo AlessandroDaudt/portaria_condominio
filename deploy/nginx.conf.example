@@ -1,0 +1,80 @@
+# Example Nginx config to serve static frontend and proxy only the API/gate
+
+worker_processes auto;
+events { worker_connections 1024; }
+
+http {
+  sendfile on;
+  tcp_nopush on;
+  tcp_nodelay on;
+  keepalive_timeout 65;
+  types_hash_max_size 4096;
+  include       mime.types;
+  default_type  application/octet-stream;
+
+  # Optional: small cache for snapshots (reduces repeated camera pulls)
+  proxy_cache_path  /var/cache/nginx/snapshots levels=1:2 keys_zone=snapcache:10m max_size=200m inactive=10s use_temp_path=off;
+
+  upstream flask_api {
+    server 127.0.0.1:1000;  # proxy.py default
+    # server 127.0.0.1:5000;  # if using app.py
+  }
+
+  server {
+    listen 80;
+    server_name _;
+
+    # Serve the static frontend (adjust to your path)
+    root /op/intelbras2;
+    index index.html;
+
+    # Frontend assets
+    location = / { try_files $uri /index.html; }
+    location / { try_files $uri $uri/ =404; }
+
+    # API and gates go to Flask backend
+    location /api/ {
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_pass http://flask_api;
+    }
+
+    location ^~ /gate/ {
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_pass http://flask_api;
+    }
+
+    # Camera snapshots served by Nginx
+    # Option A (preferred): direct proxy to the DVR if it accepts Basic or no auth.
+    # Replace DVR_IP, DVR_PORT, USER, PASS accordingly. Note: Basic auth header uses base64("USER:PASS").
+    # If the DVR requires HTTP Digest, see Option B below.
+    #
+    # map $arg_channel $camera_channel { default $arg_channel; }
+    # location ~ ^/cameras/(\d+)/snapshot\.jpg$ {
+    #   set $ch $1;
+    #   proxy_cache snapcache;
+    #   proxy_cache_valid 200 1s;
+    #   proxy_ignore_headers Set-Cookie;
+    #   proxy_pass_request_headers off;
+    #   # Basic auth example (only works if device accepts Basic):
+    #   # proxy_set_header Authorization "Basic BASE64_USER_COLON_PASS";
+    #   proxy_pass http://DVR_IP:DVR_PORT/cgi-bin/snapshot.cgi?channel=$ch;
+    # }
+
+    # Option B: If the device only supports HTTP Digest, Nginx alone (stock) cannot do upstream Digest.
+    # Use the Flask endpoint for snapshots and let Nginx cache them for clients.
+    location ~ ^/cameras/(\d+)/snapshot\.jpg$ {
+      set $ch $1;
+      proxy_cache snapcache;
+      proxy_cache_valid 200 1s;
+      proxy_ignore_headers Set-Cookie;
+      proxy_set_header Host $host;
+      proxy_pass http://flask_api/camera/$ch;  # proxy.py snapshot endpoint
+    }
+  }
+}

@@ -1,0 +1,66 @@
+server {
+    listen 80;
+    server_name mirantedovale.app.br 191.238.219.105;
+
+    location /.well-known/acme-challenge/ { root /var/www/html; }
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name mirantedovale.app.br 191.238.219.105;
+
+    ssl_certificate     /etc/letsencrypt/live/mirantedovale.app.br/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/mirantedovale.app.br/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    access_log /var/log/nginx/intelbras.access.log;
+    error_log  /var/log/nginx/intelbras.error.log;
+
+    root /op/intelbras2;
+    index index.html;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:1000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_read_timeout 300;
+        proxy_send_timeout 300;
+        proxy_buffering off;
+    }
+
+    location ^~ /gate/ {
+        proxy_pass http://127.0.0.1:1000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_read_timeout 300;
+        proxy_send_timeout 300;
+        proxy_buffering off;
+    }
+
+    location ~ ^/cameras/(\d+)/snapshot\.jpg$ {
+        set $ch $1;
+        proxy_pass http://127.0.0.1:1000/camera/$ch;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+    }
+
+    location = /login { return 302 /login.html; }
+    location ~* \.(?:css|js|png|jpg|jpeg|gif|svg|ico|webmanifest)$ {
+        expires 7d;
+        add_header Cache-Control "public";
+        try_files $uri =404;
+    }
+    location = / { try_files /index.html =404; }
+    location / { try_files $uri $uri/ =404; }
+}

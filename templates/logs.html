@@ -1,0 +1,67 @@
+{% extends "layout.html" %}
+
+{% block title %}Logs de Eventos{% endblock %}
+
+{% block page_content %}
+<div id="admin-logs-panel" class="bg-gray-700 p-6 rounded-lg mt-6">
+    <div class="flex justify-between items-center mb-4">
+        <h2 class="text-xl font-semibold">Logs de Eventos</h2>
+        <a href="/dashboard" class="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg">Voltar ao Dashboard</a>
+    </div>
+    <div id="logs-table-container" class="overflow-x-auto max-h-96">
+        <p class="text-gray-400">Carregando logs...</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const logsTableContainer = document.getElementById('logs-table-container');
+
+    async function showLogsPanel() {
+        logsTableContainer.innerHTML = `<p class="text-gray-400">Carregando logs...</p>`;
+        try {
+            const response = await fetch(`${PROXY_URL}/api/admin/logs`, { credentials: 'include' });
+            if (!response.ok) throw new Error(await response.text());
+
+            const logs = await response.json();
+            let tableHtml = `
+                <table class="min-w-full bg-gray-800 rounded-lg">
+                    <thead>
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Data/Hora</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Utilizador</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Evento</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Descrição</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Imagens</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-700">
+                        ${logs.map(log => `
+                            <tr>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-400">${log.timestamp}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-white">${log.username}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-yellow-400">${log.event_type}</td>
+                                <td class="px-6 py-4 whitespace-normal text-sm text-gray-300">${log.description || ''}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    ${Array.isArray(log.attachments) && log.attachments.length ? log.attachments.map(fn => `
+                                        <a href="/snapshots/${fn}" target="_blank" class="inline-block mr-2 mb-2">
+                                            <img src="/snapshots/${fn}" alt="snapshot" class="h-20 w-auto rounded border border-gray-600" />
+                                        </a>
+                                    `).join('') : '<span class="text-gray-500">-</span>'}
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>`;
+            logsTableContainer.innerHTML = tableHtml;
+        } catch (error) {
+            logsTableContainer.innerHTML = `<p class="text-red-400">Erro ao carregar logs: ${error.message}</p>`;
+        }
+    }
+
+    initializeLayout(showLogsPanel); // Inicializa o layout e depois carrega os logs
+});
+</script>
+{% endblock %}
