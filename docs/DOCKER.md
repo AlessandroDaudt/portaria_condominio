@@ -164,6 +164,14 @@ compilação Python e smoke tests em pull requests. Em `main`, publica as
 imagens da aplicação e do `vision-worker` no GHCR e, se o host estiver
 configurado, conecta por SSH e executa bootstrap, pull e `docker compose up`.
 
+Em pull requests, o mesmo workflow sobe uma stack descartável somente com
+PostgreSQL, Redis, web e Nginx e executa o OWASP ZAP Baseline Scan
+([ferramenta open source](https://www.zaproxy.org/)). O teste usa credenciais
+aleatórias geradas durante o job, não inicia os workers que acessam o DVR e
+publica o relatório como artefato `zap-dast-report`. Os alertas esperados pela
+ausência deliberada de TLS no ambiente de teste estão em `.zap/rules.tsv`;
+novos alertas fazem o job falhar.
+
 Configure no repositório:
 
 - variables: `DEPLOY_HOST`, `DEPLOY_USER`, opcionalmente `DEPLOY_PORT` e
