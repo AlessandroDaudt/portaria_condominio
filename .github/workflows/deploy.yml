@@ -1,0 +1,215 @@
+name: CI and deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # GHCR image names are lowercase; this repository owner is case-sensitive
+  # on GitHub but must be normalized for the registry.
+  IMAGE_NAME: ghcr.io/alessandrodaudt/portaria_condominio
+  VISION_IMAGE_NAME: ghcr.io/alessandrodaudt/portaria_condominio-vision
+
+jobs:
+  validate:
+    name: Validate Docker deployment
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare non-secret Compose environment
+        run: cp .env.example .env
+
+      - name: Validate Compose file
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Build application image
+        run: docker build --tag portaria-ci:${{ github.sha }} .
+
+      - name: Build vision image
+        run: docker build --tag portaria-vision-ci:${{ github.sha }} --file Dockerfile.vision .
+
+      - name: Check Python syntax
+        run: docker run --rm portaria-ci:${{ github.sha }} python -m compileall -q .
+
+      - name: Run smoke tests
+        run: docker run --rm portaria-ci:${{ github.sha }} python -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Check vision image syntax
+        run: docker run --rm portaria-vision-ci:${{ github.sha }} python -m compileall -q .
+
+      - name: Run vision smoke tests
+        run: docker run --rm portaria-vision-ci:${{ github.sha }} python -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Prepare isolated DAST environment
+        run: |
+          set -euo pipefail
+          dast_db_password="$(openssl rand -hex 24)"
+          dast_admin_password="$(openssl rand -hex 24)"
+          dast_test_password="$(openssl rand -hex 24)"
+          dast_dvr_password="$(openssl rand -hex 24)"
+          dast_flask_secret="$(openssl rand -hex 32)"
+          cat > .env.dast <<EOF
+          APP_ENV=testing
+          APP_ENV_FILE=.env.dast
+          HTTP_PORT=18080
+          PORTARIA_IMAGE=portaria-ci:${{ github.sha }}
+          FLASK_SECRET_KEY=${dast_flask_secret}
+          POSTGRES_DB=portaria
+          POSTGRES_USER=portaria
+          POSTGRES_PASSWORD=${dast_db_password}
+          DATABASE_URL=postgresql+psycopg://portaria:${dast_db_password}@postgres:5432/portaria
+          REDIS_URL=redis://redis:6379/0
+          REQUIRE_REDIS=true
+          ASYNC_GATE_OPERATIONS=true
+          TRUSTED_HOSTS=localhost,127.0.0.1
+          CORS_ALLOWED_ORIGINS=
+          DVR_SCHEME=http
+          DVR_IP=192.0.2.10
+          DVR_PORT=80
+          DVR_USER=dast-device-user
+          DVR_PASS=${dast_dvr_password}
+          DVR_VERIFY_TLS=false
+          USE_SELENIUM_LOGIN=false
+          PREFER_DVR_MJPEG=false
+          VISION_ENABLED=false
+          SEED_ADMIN_USERNAME=dast-admin
+          SEED_ADMIN_PASSWORD=${dast_admin_password}
+          SEED_TEST_USERNAME=dast-operator
+          SEED_TEST_PASSWORD=${dast_test_password}
+          EOF
+
+      - name: Start isolated DAST target
+        run: |
+          set -euo pipefail
+          docker compose --env-file .env.dast config --quiet
+          docker compose --env-file .env.dast up -d postgres redis
+          docker compose --env-file .env.dast --profile init run --rm db-bootstrap
+          docker compose --env-file .env.dast up -d web nginx
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error http://127.0.0.1:18080/health/ready >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose --env-file .env.dast ps
+          exit 1
+
+      - name: Run OWASP ZAP baseline DAST
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: http://127.0.0.1:18080
+          docker_name: ghcr.io/zaproxy/zaproxy:stable
+          rules_file_name: .zap/rules.tsv
+          cmd_options: -m 1
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap-dast-report
+
+      - name: Show DAST target logs on failure
+        if: ${{ failure() && hashFiles('.env.dast') != '' }}
+        run: docker compose --env-file .env.dast logs --no-color web nginx postgres redis
+
+      - name: Stop isolated DAST target
+        if: ${{ always() && hashFiles('.env.dast') != '' }}
+        run: docker compose --env-file .env.dast down -v --remove-orphans
+
+  publish:
+    name: Publish image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=${{ github.sha }}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Vision Docker metadata
+        id: vision_meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.VISION_IMAGE_NAME }}
+          tags: |
+            type=raw,value=${{ github.sha }}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push vision image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.vision
+          push: true
+          tags: ${{ steps.vision_meta.outputs.tags }}
+          labels: ${{ steps.vision_meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to Docker host
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_HOST != ''
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.2
+        env:
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/portaria-condominial' }}
+          GHCR_IMAGE: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          GHCR_VISION_IMAGE: ${{ env.VISION_IMAGE_NAME }}:${{ github.sha }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          username: ${{ vars.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ vars.DEPLOY_PORT || 22 }}
+          envs: DEPLOY_PATH,GHCR_IMAGE,GHCR_VISION_IMAGE,GHCR_USER,GHCR_TOKEN
+          script_stop: true
+          script: |
+            set -eu
+            cd "$DEPLOY_PATH"
+            printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
+            export PORTARIA_IMAGE="$GHCR_IMAGE"
+            export VISION_IMAGE="$GHCR_VISION_IMAGE"
+            docker compose pull web gate-worker device-monitor camera-snapshot vision-worker
+            docker compose --profile init run --rm db-bootstrap
+            docker compose up -d --remove-orphans
+            docker compose ps
+            curl --fail --silent --show-error "http://127.0.0.1:${HTTP_PORT:-8080}/health/ready"

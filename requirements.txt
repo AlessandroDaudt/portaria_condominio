@@ -6,3 +6,6 @@ requests==2.34.2
 selenium==4.47.0
 webdriver-manager==4.1.2
 gunicorn==26.0.0
+celery==5.5.3
+redis==6.4.0
+psycopg[binary]==3.2.9

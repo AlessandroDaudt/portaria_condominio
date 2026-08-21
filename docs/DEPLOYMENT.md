@@ -2,6 +2,8 @@
 
 ## Topologia suportada
 
+> Para a topologia recomendada em containers, use [DOCKER.md](DOCKER.md). Esta página mantém o procedimento de host tradicional.
+
 ```text
 Cliente HTTPS -> Nginx :443 -> Gunicorn 127.0.0.1:1000 -> DVR em rede privada
                                       |

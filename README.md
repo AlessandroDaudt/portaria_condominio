@@ -10,6 +10,7 @@ Aplicação Flask para visualizar câmeras Intelbras, acionar portões por JSON-
 - snapshots e fallback MJPEG;
 - acionamento serializado dos portões 1 e 2, com desligamento obrigatório da saída;
 - logs administrativos e snapshots associados aos acionamentos;
+- detecção local de veículos nas imagens compartilhadas das câmeras;
 - frontend Jinja e frontend estático compatível com Nginx.
 
 ## Requisitos
@@ -104,3 +105,5 @@ Antes de publicar, leia [SECURITY.md](SECURITY.md) e o [relatório da revisão](
 ## Documentação
 
 Comece pelo [índice da documentação](docs/README.md). Para contribuir, consulte [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Para executar em containers, consulte [docs/DOCKER.md](docs/DOCKER.md). A stack separa Nginx, web, PostgreSQL, Redis, worker de acionamento físico e monitor do DVR; o workflow de CI/CD está em `.github/workflows/deploy.yml`.

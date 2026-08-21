@@ -25,6 +25,9 @@ from flask_cors import CORS  # Importa a biblioteca CORS
 from requests.auth import HTTPDigestAuth
 from dotenv import load_dotenv
 from flask_sqlalchemy import SQLAlchemy
+from celery import Celery
+import redis as redis_lib
+from sqlalchemy import text
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
 from functools import wraps
@@ -101,7 +104,9 @@ if IS_PRODUCTION and not session_cookie_secure:
 
 app.config.update(
     SECRET_KEY=flask_secret_key,
-    SQLALCHEMY_DATABASE_URI="sqlite:///portaria.db",
+    SQLALCHEMY_DATABASE_URI=os.getenv(
+        "DATABASE_URL", "sqlite:///portaria.db"
+    ).strip(),
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     SESSION_COOKIE_SECURE=session_cookie_secure,
     SESSION_COOKIE_HTTPONLY=True,
@@ -128,6 +133,23 @@ if env_bool("TRUST_PROXY_HEADERS", False):
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 db = SQLAlchemy(app)
+
+REDIS_URL = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0").strip()
+REQUIRE_REDIS = env_bool("REQUIRE_REDIS", IS_PRODUCTION)
+ASYNC_GATE_OPERATIONS = env_bool("ASYNC_GATE_OPERATIONS", IS_PRODUCTION)
+redis_client = redis_lib.Redis.from_url(REDIS_URL, decode_responses=True)
+celery = Celery("portaria", broker=REDIS_URL, backend=REDIS_URL)
+celery.conf.update(
+    task_default_queue="default",
+    task_routes={
+        "portaria.open_gate": {"queue": "gates"},
+        "portaria.refresh_device_session": {"queue": "gates"},
+    },
+    task_track_started=True,
+    task_serializer="json",
+    result_serializer="json",
+    accept_content=["json"],
+)
 
 # CORS fica desativado por padrão. Habilite apenas origens confiáveis e explícitas.
 cors_origins = [
@@ -163,10 +185,34 @@ def inject_globals():
         'CSP_NONCE': getattr(g, 'csp_nonce', ''),
     }
 
-# Healthcheck simples para Nginx/upstreams
+def _redis_is_available():
+    try:
+        return bool(redis_client.ping())
+    except redis_lib.exceptions.RedisError:
+        return False
+
+
+@app.route('/health/live')
+def health_live():
+    return jsonify({"status": "ok"})
+
+
+@app.route('/health/ready')
+def health_ready():
+    checks = {"database": False, "redis": False}
+    try:
+        db.session.execute(text("SELECT 1"))
+        checks["database"] = True
+    except Exception:
+        db.session.rollback()
+    checks["redis"] = _redis_is_available()
+    ready = checks["database"] and (checks["redis"] or not REQUIRE_REDIS)
+    return jsonify({"status": "ok" if ready else "unavailable", "checks": checks}), (200 if ready else 503)
+
+
 @app.route('/health')
 def health():
-    return jsonify({"status": "ok"})
+    return health_ready()
 
 # -----------------
 # Configuração de streaming
@@ -370,7 +416,6 @@ def start_session_refresher():
     _session_refresh_thread = Thread(target=_session_refresh_loop, daemon=True)
     _session_refresh_thread.start()
 
-@app.before_request
 def _ensure_background_threads():
     global _background_started
     if not _background_started:
@@ -456,7 +501,6 @@ def check_and_reset_gates_loop():
         finally:
             stop_monitor_event.wait(10)
 
-@app.before_request
 def ensure_monitor_thread():
     global monitor_thread_started
     if not monitor_thread_started:
@@ -513,6 +557,22 @@ class EventLog(db.Model):
     user = db.relationship('User', backref=db.backref('logs', lazy=True))
 
 
+class VisionAlert(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    camera_channel = db.Column(db.Integer, nullable=False, index=True)
+    alert_type = db.Column(db.String(50), nullable=False, index=True)
+    object_label = db.Column(db.String(50), nullable=False)
+    confidence = db.Column(db.Float, nullable=False)
+    detection_count = db.Column(db.Integer, nullable=False, default=1)
+    image_filename = db.Column(db.String(255), nullable=True)
+    detected_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+    last_seen_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    status = db.Column(db.String(20), nullable=False, default='open', index=True)
+    acknowledged_at = db.Column(db.DateTime, nullable=True)
+    acknowledged_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    acknowledged_user = db.relationship('User', foreign_keys=[acknowledged_by])
+
+
 class RememberToken(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -534,6 +594,15 @@ _login_attempts_lock = Lock()
 
 
 def login_attempt_is_limited(key):
+    redis_key = "portaria:login:" + hashlib.sha256(key.encode("utf-8")).hexdigest()
+    try:
+        count = int(redis_client.get(redis_key) or 0)
+        if count >= LOGIN_MAX_ATTEMPTS:
+            return True
+        return False
+    except redis_lib.exceptions.RedisError:
+        if REQUIRE_REDIS:
+            return True
     now = time.monotonic()
     cutoff = now - LOGIN_WINDOW_SECONDS
     with _login_attempts_lock:
@@ -546,6 +615,19 @@ def login_attempt_is_limited(key):
 
 
 def record_login_attempt(key, succeeded):
+    redis_key = "portaria:login:" + hashlib.sha256(key.encode("utf-8")).hexdigest()
+    try:
+        if succeeded:
+            redis_client.delete(redis_key)
+        else:
+            pipe = redis_client.pipeline()
+            pipe.incr(redis_key)
+            pipe.expire(redis_key, LOGIN_WINDOW_SECONDS)
+            pipe.execute()
+        return
+    except redis_lib.exceptions.RedisError:
+        if REQUIRE_REDIS:
+            return
     with _login_attempts_lock:
         if succeeded:
             _login_attempts.pop(key, None)
@@ -969,8 +1051,11 @@ def stream_camera(channel):
     )
 
 # Rota para servir snapshots salvos
-SNAPSHOT_DIR = Path("snapshots").resolve()
+SNAPSHOT_DIR = Path(os.getenv("SNAPSHOT_DIR", "snapshots")).resolve()
 SNAPSHOT_DIR.mkdir(exist_ok=True)
+SHARE_DIR = Path(os.getenv("SHARE_DIR", "share")).resolve()
+VISION_ALERTS_DIR = SHARE_DIR / "alerts"
+VISION_ALERT_FILENAME_RE = re.compile(r"^camera_\d+_vehicle_in_street\.jpg$")
 
 @app.route('/snapshots/<path:filename>')
 @login_required
@@ -979,6 +1064,20 @@ def serve_snapshot(filename):
     if not SNAPSHOT_FILENAME_RE.fullmatch(filename):
         return Response("Snapshot não encontrado.", status=404, mimetype='text/plain')
     return send_from_directory(SNAPSHOT_DIR, filename, as_attachment=False)
+
+
+@app.route('/vision-alerts/<int:alert_id>/image')
+@login_required
+def serve_vision_alert_image(alert_id):
+    alert = db.session.get(VisionAlert, alert_id)
+    if not alert or not VISION_ALERT_FILENAME_RE.fullmatch(alert.image_filename or ''):
+        return Response("Imagem do alerta n\u00e3o encontrada.", status=404, mimetype='text/plain')
+    camera = Camera.query.filter_by(channel_number=alert.camera_channel).first()
+    if not camera:
+        return Response("C\u00e2mera do alerta n\u00e3o encontrada.", status=404, mimetype='text/plain')
+    if g.current_user.role != 'admin' and camera not in g.current_user.cameras:
+        return Response("Acesso negado ao alerta.", status=403, mimetype='text/plain')
+    return send_from_directory(VISION_ALERTS_DIR, alert.image_filename, as_attachment=False)
 
 # Página rápida para acionar portão via atalho PWA/home screen
 @app.route('/quick/gate/<int:channel>')
@@ -992,16 +1091,15 @@ def quick_gate(channel):
     return render_template('quick_gate.html', channel=channel, csrf_token=csrf)
 
 # Rota para acionar a saída de alarme (portão)
-@app.route('/gate/<int:channel>', methods=['POST'])
-@login_required
-@single_gate_operation
-def open_gate(channel):
+def perform_gate_operation(channel, user_id):
     """
     Envia o comando para acionar uma porta na Multi Box (ExAlarmOut)
     usando a API JSON-RPC, conforme descoberto na análise do ficheiro HAR.
     """
-    user_id = session.get('user_id')
-    user = getattr(g, 'current_user', None) or db.session.get(User, user_id)
+    user = db.session.get(User, user_id)
+    if not user:
+        logging.error("Utilizador %s não encontrado para o acionamento.", user_id)
+        return Response("Utilizador não encontrado.", status=401, mimetype='text/plain')
     # Todos os utilizadores autenticados podem acionar portões disponíveis
 
     rpc_url = f"{DVR_BASE_URL}/RPC2"
@@ -1171,14 +1269,114 @@ def open_gate(channel):
         )
 
 # Endpoint administrativo para renovar a sessão do dispositivo manualmente
+GATE_LOCK_KEY = "portaria:gate:inflight"
+GATE_COOLDOWN_KEY = "portaria:gate:last-request"
+GATE_OPERATION_LOCK_TTL = env_int("GATE_OPERATION_LOCK_TTL", 90, 30, 600)
+_RELEASE_REDIS_LOCK = """
+if redis.call('get', KEYS[1]) == ARGV[1] then
+    return redis.call('del', KEYS[1])
+end
+return 0
+"""
+
+
+def _release_gate_lock(token):
+    if not token:
+        return
+    try:
+        redis_client.eval(_RELEASE_REDIS_LOCK, 1, GATE_LOCK_KEY, token)
+    except redis_lib.exceptions.RedisError:
+        logging.exception("Falha ao liberar lock distribuído do portão.")
+
+
+def _acquire_gate_request():
+    token = secrets.token_urlsafe(24)
+    try:
+        if not redis_client.set(GATE_LOCK_KEY, token, nx=True, ex=GATE_OPERATION_LOCK_TTL):
+            return None, ("Já existe um acionamento de portão em andamento.", 409, {})
+        last_request = redis_client.get(GATE_COOLDOWN_KEY)
+        if last_request:
+            remaining = GATE_COOLDOWN_SECONDS - (time.time() - float(last_request))
+            if remaining > 0:
+                _release_gate_lock(token)
+                retry_after = max(1, int(remaining) + 1)
+                return None, (
+                    "Aguarde antes de realizar um novo acionamento.",
+                    429,
+                    {"Retry-After": str(retry_after)},
+                )
+        redis_client.set(GATE_COOLDOWN_KEY, str(time.time()), ex=max(GATE_COOLDOWN_SECONDS * 2, 60))
+        return token, None
+    except (redis_lib.exceptions.RedisError, ValueError):
+        _release_gate_lock(token)
+        return None, ("A fila de acionamento está indisponível.", 503, {})
+
+
+@celery.task(bind=True, name="portaria.open_gate")
+def open_gate_task(self, channel, user_id, lock_token):
+    try:
+        with app.app_context():
+            result = perform_gate_operation(channel, user_id)
+        status_code = getattr(result, "status_code", 200)
+        if status_code >= 400:
+            return {"status": "failed", "channel": channel, "http_status": status_code}
+        return {"status": "completed", "channel": channel}
+    finally:
+        _release_gate_lock(lock_token)
+
+
+@single_gate_operation
+def _perform_sync_gate(channel, user_id):
+    return perform_gate_operation(channel, user_id)
+
+
+@app.route('/gate/<int:channel>', methods=['POST'])
+@login_required
+def open_gate(channel):
+    if channel not in (1, 2):
+        return Response(f"Portão {channel} não disponível.", status=404, mimetype='text/plain')
+    user_id = session.get('user_id')
+    if ASYNC_GATE_OPERATIONS:
+        lock_token, error = _acquire_gate_request()
+        if error:
+            message, status, headers = error
+            return Response(message, status=status, headers=headers, mimetype='text/plain')
+        try:
+            job = open_gate_task.apply_async(
+                args=[channel, user_id, lock_token],
+                queue="gates",
+            )
+        except Exception:
+            _release_gate_lock(lock_token)
+            logging.exception("Falha ao publicar acionamento do portão.")
+            return Response("Falha ao publicar o acionamento do portão.", status=503, mimetype='text/plain')
+        log_event(user_id, 'GATE_REQUESTED', f"Acionamento do portão {channel} enfileirado.")
+        return jsonify({"status": "queued", "job_id": job.id, "channel": channel}), 202
+    return _perform_sync_gate(channel=channel, user_id=user_id)
+
+
 @app.route('/api/admin/refresh-device-session', methods=['POST'])
 @login_required
 @admin_required
 def refresh_device_session():
+    if ASYNC_GATE_OPERATIONS:
+        try:
+            job = refresh_device_session_task.apply_async(queue="gates")
+        except Exception:
+            logging.exception("Falha ao publicar a renovação da sessão do dispositivo.")
+            return Response("Fila do dispositivo indisponível.", status=503, mimetype='text/plain')
+        return jsonify({"status": "queued", "job_id": job.id}), 202
     new_sess = get_device_session_cached(force_refresh=True)
     if new_sess:
         return jsonify({"message": "Sessão do dispositivo obtida com sucesso."})
     return Response("Falha ao obter a sessão do dispositivo.", status=502, mimetype='text/plain')
+
+
+@celery.task(name="portaria.refresh_device_session")
+def refresh_device_session_task():
+    with app.app_context():
+        return {"status": "ok"} if get_device_session_cached(force_refresh=True) else {"status": "failed"}
+
 
 # --- Rotas de Autenticação e API ---
 
@@ -1277,6 +1475,60 @@ def get_session_data():
         "email2": user.email2,
         "phone_numbers": [p.number for p in user.phone_numbers]
     })
+
+# --- Alertas de visão computacional ---
+
+def serialize_vision_alert(alert):
+    return {
+        "id": alert.id,
+        "camera_channel": alert.camera_channel,
+        "alert_type": alert.alert_type,
+        "object_label": alert.object_label,
+        "confidence": round(float(alert.confidence), 4),
+        "detection_count": alert.detection_count,
+        "image_url": url_for("serve_vision_alert_image", alert_id=alert.id),
+        "detected_at": alert.detected_at.isoformat() + "Z",
+        "last_seen_at": alert.last_seen_at.isoformat() + "Z",
+        "status": alert.status,
+    }
+
+
+@app.route('/api/alerts')
+@login_required
+def get_vision_alerts():
+    status = request.args.get("status", "open").strip().lower()
+    if status not in {"open", "acknowledged", "all"}:
+        return Response("Status de alerta inválido.", status=400, mimetype='text/plain')
+
+    query = VisionAlert.query
+    if status != "all":
+        query = query.filter_by(status=status)
+    if g.current_user.role != 'admin':
+        permitted_channels = [camera.channel_number for camera in g.current_user.cameras]
+        if not permitted_channels:
+            return jsonify([])
+        query = query.filter(VisionAlert.camera_channel.in_(permitted_channels))
+    query = query.order_by(VisionAlert.last_seen_at.desc()).limit(100)
+    return jsonify([serialize_vision_alert(alert) for alert in query.all()])
+
+
+@app.route('/api/alerts/<int:alert_id>/acknowledge', methods=['POST'])
+@login_required
+def acknowledge_vision_alert(alert_id):
+    alert = db.session.get(VisionAlert, alert_id)
+    if not alert:
+        return Response("Alerta não encontrado.", status=404, mimetype='text/plain')
+    camera = Camera.query.filter_by(channel_number=alert.camera_channel).first()
+    if not camera:
+        return Response("Câmera do alerta não encontrada.", status=404, mimetype='text/plain')
+    if g.current_user.role != 'admin' and camera not in g.current_user.cameras:
+        return Response("Acesso negado ao alerta.", status=403, mimetype='text/plain')
+    alert.status = "acknowledged"
+    alert.acknowledged_at = datetime.utcnow()
+    alert.acknowledged_by = g.current_user.id
+    db.session.commit()
+    return jsonify(serialize_vision_alert(alert))
+
 
 # --- Rotas de Administração ---
 
