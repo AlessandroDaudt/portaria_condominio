@@ -85,11 +85,14 @@ O nome de snapshot precisa corresponder ao formato gerado pelo backend. Caminhos
 
 ### `POST /gate/<channel>`
 
-Exige sessão e CSRF. Aceita somente canais 1 e 2. Os dois canais enviam ON para duas saídas `ExAlarmOut`, aguardam cinco segundos e enviam OFF.
+Em Docker, a rota publica o comando na fila Redis/Celery e retorna `202`; o `gate-worker` realiza o pulso fisico. O retorno `200` permanece valido no modo local sincronizado.
+
+Exige sessão e CSRF. Aceita somente canais 1 e 2. Em Docker, o web publica o comando na fila Redis/Celery e o `gate-worker` envia ON, confirma o estado e envia OFF. No modo local síncrono, o comportamento permanece no processo web.
 
 Retornos principais:
 
-- `200`: pulso e desligamento concluídos;
+- `202`: comando aceito e enfileirado em Docker;
+- `200`: pulso e desligamento concluídos no modo local síncrono;
 - `403`: CSRF inválido;
 - `404`: canal não suportado;
 - `409`: outro acionamento em andamento;

@@ -104,3 +104,5 @@ Antes de publicar, leia [SECURITY.md](SECURITY.md) e o [relatório da revisão](
 ## Documentação
 
 Comece pelo [índice da documentação](docs/README.md). Para contribuir, consulte [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Para executar em containers, consulte [docs/DOCKER.md](docs/DOCKER.md). A stack separa Nginx, web, PostgreSQL, Redis, worker de acionamento físico e monitor do DVR; o workflow de CI/CD está em `.github/workflows/deploy.yml`.

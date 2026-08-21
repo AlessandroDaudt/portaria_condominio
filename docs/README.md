@@ -14,6 +14,8 @@ Este diretório documenta o projeto **Portaria Condominial / Controle de Portari
 
 ## Estado atual
 
+Para a entrega em containers, leia [Deploy Docker e escalabilidade](DOCKER.md).
+
 - A aplicação principal é `proxy.py`.
 - `templates/` é o frontend servido diretamente pelo Flask.
 - `frontend/` é o frontend estático usado pelas configurações Nginx.

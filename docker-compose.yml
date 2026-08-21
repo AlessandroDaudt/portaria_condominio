@@ -1,0 +1,135 @@
+name: portaria-condominial
+
+x-app-image: &app-image
+  image: ${PORTARIA_IMAGE:-portaria-condominial:local}
+  build:
+    context: .
+    dockerfile: Dockerfile
+
+x-app-environment: &app-environment
+  APP_ENV: ${APP_ENV:-production}
+  DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-portaria}:${POSTGRES_PASSWORD:-replace-with-db-password}@postgres:5432/${POSTGRES_DB:-portaria}}
+  REDIS_URL: redis://redis:6379/0
+  REQUIRE_REDIS: "true"
+  ASYNC_GATE_OPERATIONS: "true"
+  SNAPSHOT_DIR: /var/lib/portaria/snapshots
+  CHROME_BINARY: /usr/bin/chromium
+  CHROMEDRIVER_PATH: /usr/bin/chromedriver
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-portaria}
+      POSTGRES_USER: ${POSTGRES_USER:-portaria}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-replace-with-db-password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  db-bootstrap:
+    <<: *app-image
+    profiles: ["init"]
+    env_file:
+      - ${APP_ENV_FILE:-.env}
+    environment:
+      <<: *app-environment
+    command: ["python", "db_bootstrap.py"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    <<: *app-image
+    env_file:
+      - ${APP_ENV_FILE:-.env}
+    environment:
+      <<: *app-environment
+    volumes:
+      - snapshots-data:/var/lib/portaria/snapshots
+    tmpfs:
+      - /tmp
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:1000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+    restart: unless-stopped
+
+  gate-worker:
+    <<: *app-image
+    env_file:
+      - ${APP_ENV_FILE:-.env}
+    environment:
+      <<: *app-environment
+    command: ["celery", "-A", "proxy.celery", "worker", "--loglevel=INFO", "--concurrency=1", "--queues=gates", "--hostname=gate-worker@%h"]
+    volumes:
+      - snapshots-data:/var/lib/portaria/snapshots
+    tmpfs:
+      - /tmp
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  device-monitor:
+    <<: *app-image
+    env_file:
+      - ${APP_ENV_FILE:-.env}
+    environment:
+      <<: *app-environment
+    command: ["python", "device_monitor.py"]
+    tmpfs:
+      - /tmp
+    healthcheck:
+      disable: true
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./deploy/nginx.docker.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  snapshots-data:
