@@ -557,6 +557,22 @@ class EventLog(db.Model):
     user = db.relationship('User', backref=db.backref('logs', lazy=True))
 
 
+class VisionAlert(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    camera_channel = db.Column(db.Integer, nullable=False, index=True)
+    alert_type = db.Column(db.String(50), nullable=False, index=True)
+    object_label = db.Column(db.String(50), nullable=False)
+    confidence = db.Column(db.Float, nullable=False)
+    detection_count = db.Column(db.Integer, nullable=False, default=1)
+    image_filename = db.Column(db.String(255), nullable=True)
+    detected_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+    last_seen_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    status = db.Column(db.String(20), nullable=False, default='open', index=True)
+    acknowledged_at = db.Column(db.DateTime, nullable=True)
+    acknowledged_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    acknowledged_user = db.relationship('User', foreign_keys=[acknowledged_by])
+
+
 class RememberToken(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -1037,6 +1053,9 @@ def stream_camera(channel):
 # Rota para servir snapshots salvos
 SNAPSHOT_DIR = Path(os.getenv("SNAPSHOT_DIR", "snapshots")).resolve()
 SNAPSHOT_DIR.mkdir(exist_ok=True)
+SHARE_DIR = Path(os.getenv("SHARE_DIR", "share")).resolve()
+VISION_ALERTS_DIR = SHARE_DIR / "alerts"
+VISION_ALERT_FILENAME_RE = re.compile(r"^camera_\d+_vehicle_in_street\.jpg$")
 
 @app.route('/snapshots/<path:filename>')
 @login_required
@@ -1045,6 +1064,20 @@ def serve_snapshot(filename):
     if not SNAPSHOT_FILENAME_RE.fullmatch(filename):
         return Response("Snapshot não encontrado.", status=404, mimetype='text/plain')
     return send_from_directory(SNAPSHOT_DIR, filename, as_attachment=False)
+
+
+@app.route('/vision-alerts/<int:alert_id>/image')
+@login_required
+def serve_vision_alert_image(alert_id):
+    alert = db.session.get(VisionAlert, alert_id)
+    if not alert or not VISION_ALERT_FILENAME_RE.fullmatch(alert.image_filename or ''):
+        return Response("Imagem do alerta n\u00e3o encontrada.", status=404, mimetype='text/plain')
+    camera = Camera.query.filter_by(channel_number=alert.camera_channel).first()
+    if not camera:
+        return Response("C\u00e2mera do alerta n\u00e3o encontrada.", status=404, mimetype='text/plain')
+    if g.current_user.role != 'admin' and camera not in g.current_user.cameras:
+        return Response("Acesso negado ao alerta.", status=403, mimetype='text/plain')
+    return send_from_directory(VISION_ALERTS_DIR, alert.image_filename, as_attachment=False)
 
 # Página rápida para acionar portão via atalho PWA/home screen
 @app.route('/quick/gate/<int:channel>')
@@ -1442,6 +1475,60 @@ def get_session_data():
         "email2": user.email2,
         "phone_numbers": [p.number for p in user.phone_numbers]
     })
+
+# --- Alertas de visão computacional ---
+
+def serialize_vision_alert(alert):
+    return {
+        "id": alert.id,
+        "camera_channel": alert.camera_channel,
+        "alert_type": alert.alert_type,
+        "object_label": alert.object_label,
+        "confidence": round(float(alert.confidence), 4),
+        "detection_count": alert.detection_count,
+        "image_url": url_for("serve_vision_alert_image", alert_id=alert.id),
+        "detected_at": alert.detected_at.isoformat() + "Z",
+        "last_seen_at": alert.last_seen_at.isoformat() + "Z",
+        "status": alert.status,
+    }
+
+
+@app.route('/api/alerts')
+@login_required
+def get_vision_alerts():
+    status = request.args.get("status", "open").strip().lower()
+    if status not in {"open", "acknowledged", "all"}:
+        return Response("Status de alerta inválido.", status=400, mimetype='text/plain')
+
+    query = VisionAlert.query
+    if status != "all":
+        query = query.filter_by(status=status)
+    if g.current_user.role != 'admin':
+        permitted_channels = [camera.channel_number for camera in g.current_user.cameras]
+        if not permitted_channels:
+            return jsonify([])
+        query = query.filter(VisionAlert.camera_channel.in_(permitted_channels))
+    query = query.order_by(VisionAlert.last_seen_at.desc()).limit(100)
+    return jsonify([serialize_vision_alert(alert) for alert in query.all()])
+
+
+@app.route('/api/alerts/<int:alert_id>/acknowledge', methods=['POST'])
+@login_required
+def acknowledge_vision_alert(alert_id):
+    alert = db.session.get(VisionAlert, alert_id)
+    if not alert:
+        return Response("Alerta não encontrado.", status=404, mimetype='text/plain')
+    camera = Camera.query.filter_by(channel_number=alert.camera_channel).first()
+    if not camera:
+        return Response("Câmera do alerta não encontrada.", status=404, mimetype='text/plain')
+    if g.current_user.role != 'admin' and camera not in g.current_user.cameras:
+        return Response("Acesso negado ao alerta.", status=403, mimetype='text/plain')
+    alert.status = "acknowledged"
+    alert.acknowledged_at = datetime.utcnow()
+    alert.acknowledged_by = g.current_user.id
+    db.session.commit()
+    return jsonify(serialize_vision_alert(alert))
+
 
 # --- Rotas de Administração ---
 

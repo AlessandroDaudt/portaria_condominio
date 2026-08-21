@@ -13,6 +13,7 @@ env:
   # GHCR image names are lowercase; this repository owner is case-sensitive
   # on GitHub but must be normalized for the registry.
   IMAGE_NAME: ghcr.io/alessandrodaudt/portaria_condominio
+  VISION_IMAGE_NAME: ghcr.io/alessandrodaudt/portaria_condominio-vision
 
 jobs:
   validate:
@@ -31,11 +32,20 @@ jobs:
       - name: Build application image
         run: docker build --tag portaria-ci:${{ github.sha }} .
 
+      - name: Build vision image
+        run: docker build --tag portaria-vision-ci:${{ github.sha }} --file Dockerfile.vision .
+
       - name: Check Python syntax
         run: docker run --rm portaria-ci:${{ github.sha }} python -m compileall -q .
 
       - name: Run smoke tests
         run: docker run --rm portaria-ci:${{ github.sha }} python -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Check vision image syntax
+        run: docker run --rm portaria-vision-ci:${{ github.sha }} python -m compileall -q .
+
+      - name: Run vision smoke tests
+        run: docker run --rm portaria-vision-ci:${{ github.sha }} python -m unittest discover -s tests -p 'test_*.py' -v
 
   publish:
     name: Publish image
@@ -78,6 +88,26 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Vision Docker metadata
+        id: vision_meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.VISION_IMAGE_NAME }}
+          tags: |
+            type=raw,value=${{ github.sha }}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push vision image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.vision
+          push: true
+          tags: ${{ steps.vision_meta.outputs.tags }}
+          labels: ${{ steps.vision_meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   deploy:
     name: Deploy to Docker host
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_HOST != ''
@@ -89,6 +119,7 @@ jobs:
         env:
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/portaria-condominial' }}
           GHCR_IMAGE: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          GHCR_VISION_IMAGE: ${{ env.VISION_IMAGE_NAME }}:${{ github.sha }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -96,14 +127,15 @@ jobs:
           username: ${{ vars.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           port: ${{ vars.DEPLOY_PORT || 22 }}
-          envs: DEPLOY_PATH,GHCR_IMAGE,GHCR_USER,GHCR_TOKEN
+          envs: DEPLOY_PATH,GHCR_IMAGE,GHCR_VISION_IMAGE,GHCR_USER,GHCR_TOKEN
           script_stop: true
           script: |
             set -eu
             cd "$DEPLOY_PATH"
             printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
             export PORTARIA_IMAGE="$GHCR_IMAGE"
-            docker compose pull web gate-worker device-monitor
+            export VISION_IMAGE="$GHCR_VISION_IMAGE"
+            docker compose pull web gate-worker device-monitor camera-snapshot vision-worker
             docker compose --profile init run --rm db-bootstrap
             docker compose up -d --remove-orphans
             docker compose ps

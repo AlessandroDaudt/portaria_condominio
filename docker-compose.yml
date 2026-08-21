@@ -69,6 +69,7 @@ services:
       <<: *app-environment
     volumes:
       - snapshots-data:/var/lib/portaria/snapshots
+      - ./share:/var/lib/portaria/share:ro
     tmpfs:
       - /tmp
     depends_on:
@@ -140,6 +141,31 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  vision-worker:
+    image: ${VISION_IMAGE:-portaria-condominial-vision:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.vision
+    user: "0:0"
+    env_file:
+      - ${APP_ENV_FILE:-.env}
+    environment:
+      <<: *app-environment
+      PORTARIA_WRITABLE_DIRS: /var/lib/portaria/share,/var/lib/portaria/models
+    entrypoint: ["python", "camera_snapshot_entrypoint.py"]
+    command: ["python", "vision_worker.py"]
+    volumes:
+      - ./share:/var/lib/portaria/share
+      - vision-models-data:/var/lib/portaria/models
+    tmpfs:
+      - /tmp
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
   nginx:
     image: nginx:1.27-alpine
     ports:
@@ -155,3 +181,4 @@ volumes:
   postgres-data:
   redis-data:
   snapshots-data:
+  vision-models-data:

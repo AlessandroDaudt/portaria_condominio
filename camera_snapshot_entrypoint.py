@@ -7,18 +7,26 @@ import sys
 
 
 def prepare_share_directory():
-    share_dir = os.path.abspath(os.getenv("SHARE_DIR", "/var/lib/portaria/share"))
-    os.makedirs(share_dir, exist_ok=True)
+    writable_dirs = [
+        os.path.abspath(path.strip())
+        for path in os.getenv(
+            "PORTARIA_WRITABLE_DIRS", os.getenv("SHARE_DIR", "/var/lib/portaria/share")
+        ).split(",")
+        if path.strip()
+    ]
+    for writable_dir in writable_dirs:
+        os.makedirs(writable_dir, exist_ok=True)
 
     if os.geteuid() != 0:
         return
 
     portaria = pwd.getpwnam("portaria")
     portaria_group = grp.getgrnam("portaria")
-    for root, directories, files in os.walk(share_dir):
-        os.chown(root, portaria.pw_uid, portaria_group.gr_gid)
-        for name in [*directories, *files]:
-            os.chown(os.path.join(root, name), portaria.pw_uid, portaria_group.gr_gid)
+    for writable_dir in writable_dirs:
+        for root, directories, files in os.walk(writable_dir):
+            os.chown(root, portaria.pw_uid, portaria_group.gr_gid)
+            for name in [*directories, *files]:
+                os.chown(os.path.join(root, name), portaria.pw_uid, portaria_group.gr_gid)
 
     os.setgid(portaria_group.gr_gid)
     os.setuid(portaria.pw_uid)

@@ -50,6 +50,10 @@ class ApplicationSmokeTests(unittest.TestCase):
         response = self.client.get("/api/session-data")
         self.assertEqual(response.status_code, 401)
 
+    def test_vision_alert_api_requires_authentication(self):
+        response = self.client.get("/api/alerts")
+        self.assertEqual(response.status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

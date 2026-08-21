@@ -11,6 +11,7 @@ Internet/LAN -> nginx -> web (Flask/Gunicorn, stateless)
 redis -> gate-worker (Celery, um worker por DVR)
 DVR   -> device-monitor (desliga saídas inesperadas)
 DB+DVR -> camera-snapshot (captura uma imagem por câmera por hora)
+share/camera_*.jpg -> vision-worker (detecção local de veículos)
 ```
 
 O `web` pode ter múltiplas réplicas porque a sessão Flask é assinada no
@@ -62,6 +63,7 @@ reverse proxy ou ingress confiável à frente do Nginx.
 | `gate-worker` | pulso ON/OFF no DVR via Selenium/JSON-RPC | um por DVR |
 | `device-monitor` | monitor preventivo das saídas | um por DVR |
 | `camera-snapshot` | captura e substitui a imagem de cada câmera | um por stack |
+| `vision-worker` | analisa imagens novas e cria alertas de veículos | um por stack |
 | `db-bootstrap` | criação inicial não destrutiva do schema | comando sob demanda |
 
 Para escalar o web localmente:
@@ -91,12 +93,48 @@ host é montado em `/var/lib/portaria/share` dentro do container.
 Na inicialização, o container ajusta a propriedade dessa pasta e executa o
 capturador como o usuário sem privilégios `portaria`.
 
+## Detecção local de veículos
+
+O `vision-worker` observa as substituições de `share/camera_<canal>.jpg` e
+executa um modelo SSD-MobileNetV1 em ONNX local no container de visão. Quando encontra carro,
+motocicleta, caminhão ou ônibus na zona configurada, salva a imagem anotada em
+`share/alerts/`, cria um alerta no PostgreSQL e o exibe no dashboard. O painel
+consulta os alertas abertos e permite marcá-los como vistos.
+
+Por padrão, a primeira inicialização baixa um modelo ONNX de aproximadamente
+28 MB para o volume `vision-models-data`; a inferência seguinte é local e
+não usa uma API externa. O arquivo é validado por SHA-256.
+Para evitar alertas fora da rua, configure zonas normalizadas no `.env`, por
+exemplo:
+
+```dotenv
+VISION_ZONES_JSON={"1":[[0.05,0.40],[0.95,0.40],[0.95,0.98],[0.05,0.98]]}
+```
+
+As coordenadas usam `x` e `y` entre 0 e 1, com origem no canto superior
+esquerdo. Sem zona configurada, qualquer veículo no frame pode gerar alerta.
+O `VISION_POLL_SECONDS` controla a frequência com que a pasta é observada;
+ele não altera a frequência de captura. Como a captura atual ocorre uma vez
+por hora, o alerta também terá essa latência; para monitoramento próximo do
+tempo real, reduza `CAMERA_SNAPSHOT_INTERVAL_SECONDS` para o menor intervalo
+necessário (o serviço aceita no mínimo 60 segundos).
+
+A regra identifica veículos dentro da zona da rua; uma foto isolada não prova
+se o veículo está estacionado ou apenas passando. Para distinguir permanência
+com mais confiança, use capturas mais frequentes e mantenha uma zona bem
+delimitada da via.
+
+O modelo vem do ONNX Model Zoo, que documenta o SSD-MobileNetV1 como modelo
+para detecção de objetos treinado com COCO. Consulte a licença do modelo antes
+de redistribuí-lo fora deste ambiente.
+
 ## Operação e diagnóstico
 
 ```bash
 docker compose logs -f web
 docker compose logs -f gate-worker device-monitor
 docker compose logs -f camera-snapshot
+docker compose logs -f vision-worker
 docker compose exec postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 docker compose exec redis redis-cli ping
 docker compose down
@@ -122,9 +160,9 @@ retry automático de um pulso físico não confirmado.
 ## Deploy pelo GitHub Actions
 
 O workflow `.github/workflows/deploy.yml` executa Compose config, build,
-compilação Python e smoke tests em pull requests. Em `main`, publica a imagem
-no GHCR e, se o host estiver configurado, conecta por SSH e executa bootstrap,
-pull e `docker compose up`.
+compilação Python e smoke tests em pull requests. Em `main`, publica as
+imagens da aplicação e do `vision-worker` no GHCR e, se o host estiver
+configurado, conecta por SSH e executa bootstrap, pull e `docker compose up`.
 
 Configure no repositório:
 

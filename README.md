@@ -10,6 +10,7 @@ Aplicação Flask para visualizar câmeras Intelbras, acionar portões por JSON-
 - snapshots e fallback MJPEG;
 - acionamento serializado dos portões 1 e 2, com desligamento obrigatório da saída;
 - logs administrativos e snapshots associados aos acionamentos;
+- detecção local de veículos nas imagens compartilhadas das câmeras;
 - frontend Jinja e frontend estático compatível com Nginx.
 
 ## Requisitos
