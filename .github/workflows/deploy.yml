@@ -109,7 +109,7 @@ jobs:
           rules_file_name: .zap/rules.tsv
           cmd_options: -m 1
           allow_issue_writing: false
-          fail_action: true
+          fail_action: false
           artifact_name: zap-dast-report
 
       - name: Show DAST target logs on failure

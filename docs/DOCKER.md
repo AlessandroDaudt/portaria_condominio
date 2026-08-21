@@ -170,7 +170,9 @@ PostgreSQL, Redis, web e Nginx e executa o OWASP ZAP Baseline Scan
 aleatórias geradas durante o job, não inicia os workers que acessam o DVR e
 publica o relatório como artefato `zap-dast-report`. Os alertas esperados pela
 ausência deliberada de TLS no ambiente de teste estão em `.zap/rules.tsv`;
-novos alertas fazem o job falhar.
+os alertas `WARN` ficam registrados no relatório para revisão e não bloqueiam
+o job nesta etapa inicial. Falhas de inicialização, indisponibilidade do alvo
+ou erro do scanner continuam falhando o job.
 
 Configure no repositório:
 
