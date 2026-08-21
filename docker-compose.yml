@@ -13,6 +13,8 @@ x-app-environment: &app-environment
   REQUIRE_REDIS: "true"
   ASYNC_GATE_OPERATIONS: "true"
   SNAPSHOT_DIR: /var/lib/portaria/snapshots
+  SHARE_DIR: /var/lib/portaria/share
+  CAMERA_SNAPSHOT_INTERVAL_SECONDS: ${CAMERA_SNAPSHOT_INTERVAL_SECONDS:-3600}
   CHROME_BINARY: /usr/bin/chromium
   CHROMEDRIVER_PATH: /usr/bin/chromedriver
 
@@ -115,6 +117,26 @@ services:
       disable: true
     depends_on:
       redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  camera-snapshot:
+    <<: *app-image
+    user: "0:0"
+    env_file:
+      - ${APP_ENV_FILE:-.env}
+    environment:
+      <<: *app-environment
+    entrypoint: ["python", "camera_snapshot_entrypoint.py"]
+    command: ["python", "camera_snapshot_service.py"]
+    volumes:
+      - ./share:/var/lib/portaria/share
+    tmpfs:
+      - /tmp
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 

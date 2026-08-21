@@ -19,7 +19,7 @@ RUN python -m pip install --upgrade pip \
 COPY . .
 
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin portaria \
-    && mkdir -p /var/lib/portaria/snapshots \
+    && mkdir -p /var/lib/portaria/snapshots /var/lib/portaria/share \
     && chown -R portaria:portaria /app /var/lib/portaria
 
 USER portaria

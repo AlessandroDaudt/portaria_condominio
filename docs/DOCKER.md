@@ -10,6 +10,7 @@ Internet/LAN -> nginx -> web (Flask/Gunicorn, stateless)
 
 redis -> gate-worker (Celery, um worker por DVR)
 DVR   -> device-monitor (desliga saídas inesperadas)
+DB+DVR -> camera-snapshot (captura uma imagem por câmera por hora)
 ```
 
 O `web` pode ter múltiplas réplicas porque a sessão Flask é assinada no
@@ -60,6 +61,7 @@ reverse proxy ou ingress confiável à frente do Nginx.
 | `redis` | Celery, rate limit e lock distribuído | Redis gerenciado/HA |
 | `gate-worker` | pulso ON/OFF no DVR via Selenium/JSON-RPC | um por DVR |
 | `device-monitor` | monitor preventivo das saídas | um por DVR |
+| `camera-snapshot` | captura e substitui a imagem de cada câmera | um por stack |
 | `db-bootstrap` | criação inicial não destrutiva do schema | comando sob demanda |
 
 Para escalar o web localmente:
@@ -74,11 +76,27 @@ PostgreSQL/Redis compartilhados. O volume local de snapshots não é storage
 multi-host; use um volume compartilhado ou adapte o armazenamento para S3
 compatível antes de distribuir os containers entre hosts.
 
+## Imagens horárias das câmeras
+
+O serviço `camera-snapshot` captura uma imagem imediatamente ao iniciar e,
+por padrão, a cada 3600 segundos. Os arquivos ficam na pasta `share/` da raiz
+do projeto, com o formato `share/camera_<canal>.jpg`. Cada nova captura
+substitui o arquivo anterior de forma atômica; assim, leitores não observam um
+arquivo parcialmente gravado. Se uma câmera falhar, a imagem anterior é
+mantida.
+
+Para alterar o intervalo, defina `CAMERA_SNAPSHOT_INTERVAL_SECONDS` no `.env`.
+O valor mínimo aceito é 60 segundos e o máximo é 86400 segundos. O diretório
+host é montado em `/var/lib/portaria/share` dentro do container.
+Na inicialização, o container ajusta a propriedade dessa pasta e executa o
+capturador como o usuário sem privilégios `portaria`.
+
 ## Operação e diagnóstico
 
 ```bash
 docker compose logs -f web
 docker compose logs -f gate-worker device-monitor
+docker compose logs -f camera-snapshot
 docker compose exec postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 docker compose exec redis redis-cli ping
 docker compose down
@@ -95,6 +113,7 @@ retry automático de um pulso físico não confirmado.
 
 - Faça backup consistente do volume PostgreSQL e teste restauração.
 - Faça backup criptografado de `snapshots-data` conforme a política de retenção.
+- Inclua a pasta `share/` no backup se as imagens horárias precisarem ser preservadas.
 - Não versiona `.env`, bancos, HARs ou snapshots.
 - Publique somente o Nginx; não exponha Postgres, Redis, Gunicorn ou o DVR.
 - Use HTTPS no acesso externo e, quando possível, HTTPS validado até o DVR.
