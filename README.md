@@ -1,36 +1,36 @@
-# Portaria Condominial Intelbras
+# Intelbras Gatehouse
 
-Aplicação Flask para visualizar câmeras Intelbras, acionar portões por JSON-RPC, administrar usuários e registrar eventos. O entrypoint recomendado é `proxy.py`.
+Flask application for viewing Intelbras cameras, triggering gates through JSON-RPC, managing users, and recording events. The recommended entry point is `proxy.py`.
 
-## Recursos
+## Features
 
-- autenticação com senha armazenada como hash no SQLite;
-- sessão protegida, opção “lembrar-me”, logout com revogação do token e CSRF;
-- autorização por usuário para câmeras e área administrativa;
-- snapshots e fallback MJPEG;
-- acionamento serializado dos portões 1 e 2, com desligamento obrigatório da saída;
-- logs administrativos e snapshots associados aos acionamentos;
-- frontend Jinja e frontend estático compatível com Nginx.
+- authentication with passwords stored as hashes in SQLite;
+- protected sessions, a “remember me” option, logout with token revocation, and CSRF protection;
+- per-user authorization for cameras and the administration area;
+- snapshots and MJPEG fallback;
+- serialized control of gates 1 and 2, with mandatory output shutdown;
+- administrative logs and snapshots associated with gate actions;
+- Jinja frontend and a static frontend compatible with Nginx.
 
-## Requisitos
+## Requirements
 
-- Python 3.10 ou superior;
-- Chrome ou Chromium e ChromeDriver compatível para autenticação no DVR;
-- acesso de rede ao dispositivo Intelbras;
-- Nginx e HTTPS para produção.
+- Python 3.10 or later;
+- Chrome or Chromium and a compatible ChromeDriver for DVR authentication;
+- network access to the Intelbras device;
+- Nginx and HTTPS for production.
 
-## Instalação rápida
+## Quick installation
 
-No PowerShell:
+On PowerShell:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\\.venv\\Scripts\\Activate.ps1
 python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-No Linux/macOS:
+On Linux/macOS:
 
 ```bash
 python3 -m venv .venv
@@ -39,68 +39,68 @@ python -m pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edite o `.env` e substitua todos os valores iniciados por `replace-with-`. Para gerar a chave Flask:
+Edit `.env` and replace every value beginning with `replace-with-`. To generate the Flask key:
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-O arquivo `.env` contém segredos e nunca deve ser enviado ao Git.
+The `.env` file contains secrets and must never be committed to Git.
 
-## Banco inicial
+## Initial database
 
-`init_db.py` recria completamente o banco. Em uma instalação nova ou descartável:
+`init_db.py` completely recreates the database. On a new or disposable installation:
 
-1. defina usuários e senhas fortes em `SEED_*`;
-2. altere temporariamente `ALLOW_DATABASE_RESET=true`;
-3. execute `python init_db.py`;
-4. volte `ALLOW_DATABASE_RESET=false`.
+1. define users and strong passwords in `SEED_*`;
+2. temporarily set `ALLOW_DATABASE_RESET=true`;
+3. run `python init_db.py`;
+4. set `ALLOW_DATABASE_RESET=false` again.
 
-Não existem credenciais padrão embutidas no código.
+No default credentials are embedded in the code.
 
-## Execução
+## Running
 
 ```powershell
 python proxy.py
 ```
 
-A aplicação inicia em `http://127.0.0.1:1000/login`. Em produção, use:
+The application starts at `http://127.0.0.1:1000/login`. In production, use:
 
 ```bash
 gunicorn --bind 127.0.0.1:1000 --workers 1 proxy:app
 ```
 
-Mantenha um worker enquanto o monitor do dispositivo, os locks e os caches forem locais ao processo.
+Keep one worker while the device monitor, locks, and caches remain local to the process.
 
-## Configuração essencial
+## Essential configuration
 
-| Variável | Finalidade |
+| Variable | Purpose |
 |---|---|
-| `APP_ENV` | Use `production` em produção |
-| `FLASK_SECRET_KEY` | Chave aleatória com pelo menos 32 caracteres |
-| `TRUSTED_HOSTS` | Hosts aceitos pelo Flask |
-| `DVR_SCHEME`, `DVR_IP`, `DVR_PORT` | Endereço do dispositivo |
-| `DVR_USER`, `DVR_PASS` | Credenciais do DVR |
-| `DVR_VERIFY_TLS` | Validação do certificado quando o DVR usa HTTPS |
-| `CHROME_BINARY`, `CHROMEDRIVER_PATH` | Binários opcionais do Selenium |
-| `CORS_ALLOWED_ORIGINS` | Origens explícitas; vazio mantém CORS desativado |
+| `APP_ENV` | Use `production` in production |
+| `FLASK_SECRET_KEY` | Random key with at least 32 characters |
+| `TRUSTED_HOSTS` | Hosts accepted by Flask |
+| `DVR_SCHEME`, `DVR_IP`, `DVR_PORT` | Device address |
+| `DVR_USER`, `DVR_PASS` | DVR credentials |
+| `DVR_VERIFY_TLS` | Certificate validation when the DVR uses HTTPS |
+| `CHROME_BINARY`, `CHROMEDRIVER_PATH` | Optional Selenium binaries |
+| `CORS_ALLOWED_ORIGINS` | Explicit origins; empty keeps CORS disabled |
 
-Todas as opções estão descritas em [docs/SETUP.md](docs/SETUP.md).
+All options are described in [docs/SETUP.md](docs/SETUP.md).
 
-## Estrutura
+## Structure
 
-- `proxy.py`: aplicação principal;
-- `templates/` e `static/`: frontend servido pelo Flask;
-- `frontend/`: frontend estático usado pela configuração Nginx;
-- `init_db.py`: inicialização destrutiva e controlada do SQLite;
-- `deploy/` e `nginx/`: exemplos de implantação;
-- `python/` e `app.py`: protótipos legados saneados, fora do caminho principal;
-- `docs/`: arquitetura, API, instalação e implantação.
+- `proxy.py`: main application;
+- `templates/` and `static/`: frontend served by Flask;
+- `frontend/`: static frontend used by the Nginx configuration;
+- `init_db.py`: controlled, destructive SQLite initialization;
+- `deploy/` and `nginx/`: deployment examples;
+- `python/` and `app.py`: cleaned legacy prototypes outside the main path;
+- `docs/`: architecture, API, installation, and deployment documentation.
 
-## Segurança
+## Security
 
-Antes de publicar, leia [SECURITY.md](SECURITY.md) e o [relatório da revisão](security_best_practices_report.md). O sistema controla equipamento físico: use HTTPS, rede restrita, contas individuais, backup e monitoramento. Arquivos `.env`, bancos, HARs, logs, PDFs locais, screenshots e snapshots são ignorados pelo Git.
+Before publishing, read [SECURITY.md](SECURITY.md) and the [review report](security_best_practices_report.md). This system controls physical equipment: use HTTPS, a restricted network, individual accounts, backups, and monitoring. `.env` files, databases, HARs, logs, local PDFs, screenshots, and snapshots are ignored by Git.
 
-## Documentação
+## Documentation
 
-Comece pelo [índice da documentação](docs/README.md). Para contribuir, consulte [CONTRIBUTING.md](CONTRIBUTING.md).
+Start with the [documentation index](docs/README.md). For contributions, see [CONTRIBUTING.md](CONTRIBUTING.md).
